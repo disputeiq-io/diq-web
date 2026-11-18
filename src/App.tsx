@@ -1,7 +1,27 @@
 import { type SyntheticEvent, useEffect, useMemo, useState } from 'react';
 
-import { INITIAL_DISPUTES, TENANT_SESSIONS } from './data/seedDisputes';
-import type { DisputeCase, DisputeState, TenantSession } from './types/dispute';
+import {
+  EvidenceAndTimelinePanel,
+  type EvidenceSubmission,
+} from './components/EvidenceAndTimelinePanel';
+import {
+  INITIAL_DISPUTES,
+  SEED_DLQ_ITEMS,
+  SEED_EVIDENCE_DOCS,
+  SEED_OUTBOX_EVENTS,
+  SEED_TIMELINE_EVENTS,
+  TENANT_SESSIONS,
+} from './data/seedDisputes';
+import type {
+  CaseOutboxEvent,
+  DeadLetterMessage,
+  DisputeCase,
+  DisputeState,
+  EvidenceDocument,
+  TenantSession,
+  TimelineEvent,
+} from './types/dispute';
+import { extractAndRedactLocally } from './utils/localRedactor';
 
 interface StatusMeta {
   readonly label: string;
@@ -36,6 +56,27 @@ interface DisputeListPayload {
   readonly items?: readonly DisputeCase[];
 }
 
+interface OutboxListPayload {
+  readonly events?: readonly CaseOutboxEvent[];
+}
+
+interface EvidenceListPayload {
+  readonly items?: readonly EvidenceDocument[];
+}
+
+interface TimelineListPayload {
+  readonly items?: readonly TimelineEvent[];
+}
+
+interface DlqListPayload {
+  readonly items?: readonly DeadLetterMessage[];
+}
+
+interface IngestionPayload {
+  readonly event?: TimelineEvent | null;
+  readonly dlq?: DeadLetterMessage | null;
+}
+
 function formatCurrency(amountCents: number, currency: string): string {
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
@@ -54,6 +95,14 @@ export interface AppProps {
 export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   const [selectedTenantId, setSelectedTenantId] = useState<string>(DEFAULT_SESSION.tenantId);
   const [disputes, setDisputes] = useState<readonly DisputeCase[]>(INITIAL_DISPUTES);
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(
+    INITIAL_DISPUTES[0]?.id ?? null,
+  );
+  const [outboxEvents, setOutboxEvents] = useState<readonly CaseOutboxEvent[]>(SEED_OUTBOX_EVENTS);
+  const [evidenceDocs, setEvidenceDocs] = useState<readonly EvidenceDocument[]>(SEED_EVIDENCE_DOCS);
+  const [timelineEvents, setTimelineEvents] =
+    useState<readonly TimelineEvent[]>(SEED_TIMELINE_EVENTS);
+  const [dlqItems, setDlqItems] = useState<readonly DeadLetterMessage[]>(SEED_DLQ_ITEMS);
   const [backendMode, setBackendMode] = useState<'local-seed' | 'gateway-live'>('local-seed');
 
   const [externalReference, setExternalReference] = useState('');
@@ -108,6 +157,82 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     [disputes, activeSession.tenantId],
   );
 
+  const selectedDispute = useMemo(
+    () => tenantDisputes.find((d) => d.id === selectedCaseId) ?? tenantDisputes[0],
+    [tenantDisputes, selectedCaseId],
+  );
+
+  useEffect(() => {
+    if (import.meta.env.MODE === 'test' || backendMode !== 'gateway-live' || !selectedDispute) {
+      return;
+    }
+    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    if (!token) {
+      return;
+    }
+    let cancelled = false;
+    const headers = { Authorization: `Bearer ${token}` };
+
+    void Promise.all([
+      fetch(`/api/v1/disputes/${selectedDispute.id}/events`, { headers }),
+      fetch(`/api/v1/documents?caseId=${selectedDispute.id}`, { headers }),
+      fetch(`/api/v1/notifications/timeline?caseId=${selectedDispute.id}`, { headers }),
+      fetch('/api/v1/notifications/dlq', { headers }),
+    ])
+      .then(async ([evRes, docRes, tlRes, dlqRes]) => {
+        if (cancelled) {
+          return;
+        }
+        if (evRes.ok) {
+          const evData = (await evRes.json()) as OutboxListPayload;
+          if (evData.events !== undefined) {
+            const loaded = evData.events;
+            setOutboxEvents((prev) => [
+              ...loaded,
+              ...prev.filter((e) => e.caseId !== selectedDispute.id),
+            ]);
+          }
+        }
+        if (docRes.ok) {
+          const docData = (await docRes.json()) as EvidenceListPayload;
+          if (docData.items !== undefined) {
+            const loaded = docData.items;
+            setEvidenceDocs((prev) => [
+              ...loaded,
+              ...prev.filter((d) => d.caseId !== selectedDispute.id),
+            ]);
+          }
+        }
+        if (tlRes.ok) {
+          const tlData = (await tlRes.json()) as TimelineListPayload;
+          if (tlData.items !== undefined) {
+            const loaded = tlData.items;
+            setTimelineEvents((prev) => [
+              ...loaded,
+              ...prev.filter((t) => t.caseId !== selectedDispute.id),
+            ]);
+          }
+        }
+        if (dlqRes.ok) {
+          const dlqData = (await dlqRes.json()) as DlqListPayload;
+          if (dlqData.items !== undefined) {
+            const loaded = dlqData.items;
+            setDlqItems((prev) => [
+              ...loaded,
+              ...prev.filter((item) => item.tenantId !== activeSession.tenantId),
+            ]);
+          }
+        }
+      })
+      .catch(() => {
+        // Ignore transient poll errors in dev.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSession.tenantId, backendMode, selectedDispute]);
+
   function handleFileDispute(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmedRef = externalReference.trim();
@@ -145,6 +270,20 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     };
 
     setDisputes((prev) => [created, ...prev]);
+    setSelectedCaseId(created.id);
+    setOutboxEvents((prev) => [
+      {
+        eventId: crypto.randomUUID(),
+        tenantId: activeSession.tenantId,
+        caseId: created.id,
+        eventType: 'dispute.case.filed.v1',
+        topic: 'dispute.case.filed.v1',
+        payloadJson: JSON.stringify({ externalReference: trimmedRef, amountCents: parsedAmount }),
+        status: 'PENDING',
+        createdAt: now.toISOString(),
+      },
+      ...prev,
+    ]);
     setExternalReference('');
     setMerchantName('');
     setCardholderClaim('');
@@ -176,10 +315,213 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
             }
             const persisted = (await res.json()) as DisputeCase;
             setBackendMode('gateway-live');
+            setSelectedCaseId(persisted.id);
             setDisputes((prev) => prev.map((d) => (d.id === optimisticId ? persisted : d)));
           })
           .catch(() => {
             // Keep optimistic entry when running UI standalone.
+          });
+      }
+    }
+  }
+
+  function handleSubmitEvidence(submission: EvidenceSubmission) {
+    const nowIso = new Date().toISOString();
+    const localOutcome = extractAndRedactLocally(submission.rawText);
+    const optimisticDoc: EvidenceDocument = {
+      id: crypto.randomUUID(),
+      tenantId: activeSession.tenantId,
+      caseId: submission.caseId,
+      documentType: submission.documentType,
+      fileName: submission.fileName,
+      objectKey: `tenants/${activeSession.tenantId}/cases/${submission.caseId}/${submission.fileName}`,
+      redactedText: localOutcome.redactedText,
+      maskedPanCount: localOutcome.maskedPanCount,
+      piiRedactedCount: localOutcome.piiRedactedCount,
+      extractedFields: localOutcome.extractedFields,
+      createdAt: nowIso,
+    };
+
+    setEvidenceDocs((prev) => [optimisticDoc, ...prev]);
+    setOutboxEvents((prev) => [
+      {
+        eventId: crypto.randomUUID(),
+        tenantId: activeSession.tenantId,
+        caseId: submission.caseId,
+        eventType: 'document.evidence.extracted.v1',
+        topic: 'document.evidence.extracted.v1',
+        payloadJson: JSON.stringify({
+          documentType: submission.documentType,
+          maskedPanCount: localOutcome.maskedPanCount,
+        }),
+        status: 'PENDING',
+        createdAt: nowIso,
+      },
+      ...prev,
+    ]);
+    setTimelineEvents((prev) => [
+      {
+        eventId: crypto.randomUUID(),
+        tenantId: activeSession.tenantId,
+        caseId: submission.caseId,
+        topic: 'document.evidence.extracted.v1',
+        summary: `Extracted ${submission.documentType} (${submission.fileName}) · Masked ${String(localOutcome.maskedPanCount)} PAN(s)`,
+        payloadJson: '{}',
+        occurredAt: nowIso,
+        ingestedAt: nowIso,
+      },
+      ...prev,
+    ]);
+
+    if (import.meta.env.MODE !== 'test') {
+      const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+      if (token) {
+        void fetch('/api/v1/documents/extract', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': crypto.randomUUID(),
+          },
+          body: JSON.stringify(submission),
+        })
+          .then(async (res) => {
+            if (!res.ok) {
+              return;
+            }
+            const persisted = (await res.json()) as EvidenceDocument;
+            setBackendMode('gateway-live');
+            setEvidenceDocs((prev) => prev.map((d) => (d.id === optimisticDoc.id ? persisted : d)));
+            void fetch('/api/v1/notifications/events', {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                eventId: `doc-evt-${persisted.id}`,
+                caseId: persisted.caseId,
+                topic: 'document.evidence.extracted.v1',
+                summary: `Extracted ${persisted.documentType} (${persisted.fileName}) · Masked ${String(persisted.maskedPanCount)} PAN(s)`,
+                payloadJson: JSON.stringify(persisted.extractedFields),
+              }),
+            });
+          })
+          .catch(() => {
+            // Standalone UI mode keeps local extraction output.
+          });
+      }
+    }
+  }
+
+  function handleSimulateDlqFailure(caseId: string) {
+    const nowIso = new Date().toISOString();
+    const optimisticDlq: DeadLetterMessage = {
+      dlqId: crypto.randomUUID(),
+      tenantId: activeSession.tenantId,
+      consumerGroup: 'diq-notification-service',
+      originalTopic: 'document.evidence.extracted.v1',
+      dlqTopic: 'document.evidence.extracted.v1.dlq',
+      eventId: `sim-dlq-${crypto.randomUUID()}`,
+      payloadJson: JSON.stringify({ caseId }),
+      failureReason: 'Simulated transient broker timeout',
+      failedAt: nowIso,
+      replayCount: 0,
+      lastReplayedAt: null,
+    };
+    setDlqItems((prev) => [optimisticDlq, ...prev]);
+
+    if (import.meta.env.MODE !== 'test') {
+      const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+      if (token) {
+        void fetch('/api/v1/notifications/events', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            caseId,
+            topic: 'document.evidence.extracted.v1',
+            summary: `Replayed evidence alert for case ${caseId}`,
+            payloadJson: JSON.stringify({ caseId }),
+            simulateFailure: true,
+            failureReason: 'Simulated transient broker timeout',
+          }),
+        })
+          .then(async (res) => {
+            if (!res.ok) {
+              return;
+            }
+            const data = (await res.json()) as IngestionPayload;
+            if (data.dlq) {
+              const dlq = data.dlq;
+              setBackendMode('gateway-live');
+              setDlqItems((prev) =>
+                prev.map((item) => (item.dlqId === optimisticDlq.dlqId ? dlq : item)),
+              );
+            }
+          })
+          .catch(() => {
+            // Keep optimistic DLQ entry offline.
+          });
+      }
+    }
+  }
+
+  function handleReplayDlq(dlqId: string) {
+    const nowIso = new Date().toISOString();
+    const target = dlqItems.find((item) => item.dlqId === dlqId);
+    setDlqItems((prev) =>
+      prev.map((item) =>
+        item.dlqId === dlqId
+          ? { ...item, replayCount: item.replayCount + 1, lastReplayedAt: nowIso }
+          : item,
+      ),
+    );
+    if (target && selectedDispute) {
+      setTimelineEvents((prev) => {
+        if (prev.some((e) => e.eventId === target.eventId)) {
+          return prev;
+        }
+        return [
+          {
+            eventId: target.eventId,
+            tenantId: activeSession.tenantId,
+            caseId: selectedDispute.id,
+            topic: target.originalTopic,
+            summary: `Replayed ${target.originalTopic} from ${target.dlqTopic}`,
+            payloadJson: target.payloadJson,
+            occurredAt: target.failedAt,
+            ingestedAt: nowIso,
+          },
+          ...prev,
+        ];
+      });
+    }
+
+    if (import.meta.env.MODE !== 'test') {
+      const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+      if (token) {
+        void fetch(`/api/v1/notifications/dlq/${dlqId}/replay`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        })
+          .then(async (res) => {
+            if (!res.ok) {
+              return;
+            }
+            const data = (await res.json()) as IngestionPayload;
+            if (data.event) {
+              const replayedEvent = data.event;
+              setTimelineEvents((prev) => [
+                replayedEvent,
+                ...prev.filter((e) => e.eventId !== replayedEvent.eventId),
+              ]);
+            }
+          })
+          .catch(() => {
+            // Standalone offline replay already applied.
           });
       }
     }
@@ -302,10 +644,33 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
               <tbody>
                 {tenantDisputes.map((item) => {
                   const meta = STATUS_META[item.state];
+                  const isSelected = selectedDispute?.id === item.id;
                   return (
-                    <tr key={item.id} style={{ borderBottom: '1px solid var(--diq-border)' }}>
+                    <tr
+                      key={item.id}
+                      style={{
+                        borderBottom: '1px solid var(--diq-border)',
+                        backgroundColor: isSelected ? 'rgba(59, 130, 246, 0.08)' : 'transparent',
+                      }}
+                    >
                       <td style={{ padding: '0.625rem 0.75rem', fontFamily: 'monospace' }}>
-                        {item.externalReference}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedCaseId(item.id);
+                          }}
+                          style={{
+                            border: 'none',
+                            background: 'none',
+                            padding: 0,
+                            font: 'inherit',
+                            color: 'inherit',
+                            textDecoration: isSelected ? 'underline' : 'none',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {item.externalReference}
+                        </button>
                       </td>
                       <td style={{ padding: '0.625rem 0.75rem' }}>{item.merchantName}</td>
                       <td style={{ padding: '0.625rem 0.75rem', color: 'var(--diq-muted)' }}>
@@ -503,6 +868,23 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
           </form>
         </section>
       </main>
+
+      <EvidenceAndTimelinePanel
+        selectedDispute={selectedDispute}
+        evidenceDocs={evidenceDocs.filter(
+          (d) => d.tenantId === activeSession.tenantId && d.caseId === selectedDispute?.id,
+        )}
+        outboxEvents={outboxEvents.filter(
+          (e) => e.tenantId === activeSession.tenantId && e.caseId === selectedDispute?.id,
+        )}
+        timelineEvents={timelineEvents.filter(
+          (t) => t.tenantId === activeSession.tenantId && t.caseId === selectedDispute?.id,
+        )}
+        dlqItems={dlqItems.filter((item) => item.tenantId === activeSession.tenantId)}
+        onSubmitEvidence={handleSubmitEvidence}
+        onSimulateDlqFailure={handleSimulateDlqFailure}
+        onReplayDlq={handleReplayDlq}
+      />
     </div>
   );
 }

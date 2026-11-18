@@ -1,4 +1,11 @@
-import type { DisputeCase, TenantSession } from '../types/dispute';
+import type {
+  CaseOutboxEvent,
+  DeadLetterMessage,
+  DisputeCase,
+  EvidenceDocument,
+  TenantSession,
+  TimelineEvent,
+} from '../types/dispute';
 
 export const TENANT_SESSIONS: readonly TenantSession[] = [
   {
@@ -59,3 +66,70 @@ export const INITIAL_DISPUTES: readonly DisputeCase[] = [
     createdAt: '2026-11-18T07:55:00Z',
   },
 ];
+
+export const SAMPLE_RECEIPT_TEXT = `Merchant: CloudScale Hosting Co
+Order ID: ORD-2026-9042
+Tracking: TRK-UPS-8841209
+Total: $485.00 USD
+Card: 4111-1111-1111-1111
+Contact: buyer@issuer-alpha.example | (415) 555-0199`;
+
+export const SEED_OUTBOX_EVENTS: readonly CaseOutboxEvent[] = [
+  {
+    eventId: 'evt-alpha-filed-1',
+    tenantId: '11111111-1111-1111-1111-111111111111',
+    caseId: 'a1000001-0000-4000-8000-000000000001',
+    eventType: 'dispute.case.filed.v1',
+    topic: 'dispute.case.filed.v1',
+    payloadJson: '{"externalReference":"NET-ALPHA-9042","amountCents":48500}',
+    status: 'PENDING',
+    createdAt: '2026-11-18T08:15:00Z',
+  },
+  {
+    eventId: 'evt-beta-filed-1',
+    tenantId: '22222222-2222-2222-2222-222222222222',
+    caseId: 'b2000001-0000-4000-8000-000000000001',
+    eventType: 'dispute.case.filed.v1',
+    topic: 'dispute.case.filed.v1',
+    payloadJson: '{"externalReference":"NET-BETA-3310","amountCents":74250}',
+    status: 'PENDING',
+    createdAt: '2026-11-18T07:55:00Z',
+  },
+];
+
+export const SEED_EVIDENCE_DOCS: readonly EvidenceDocument[] = [
+  {
+    id: 'doc-alpha-1',
+    tenantId: '11111111-1111-1111-1111-111111111111',
+    caseId: 'a1000001-0000-4000-8000-000000000001',
+    documentType: 'RECEIPT',
+    fileName: 'cloudscale-invoice.txt',
+    objectKey:
+      'tenants/11111111-1111-1111-1111-111111111111/cases/a1000001-0000-4000-8000-000000000001/invoice.txt',
+    redactedText:
+      'Merchant: CloudScale Hosting Co | Total: $485.00 USD | Card: ****-****-****-1111 | [REDACTED_EMAIL]',
+    maskedPanCount: 1,
+    piiRedactedCount: 1,
+    extractedFields: {
+      merchant: 'CloudScale Hosting Co',
+      amount: '485.00',
+      maskedPan: '****-****-****-1111',
+    },
+    createdAt: '2026-11-18T08:20:00Z',
+  },
+];
+
+export const SEED_TIMELINE_EVENTS: readonly TimelineEvent[] = [
+  {
+    eventId: 'tl-alpha-1',
+    tenantId: '11111111-1111-1111-1111-111111111111',
+    caseId: 'a1000001-0000-4000-8000-000000000001',
+    topic: 'dispute.case.filed.v1',
+    summary: 'Filed dispute NET-ALPHA-9042 ($485.00) via transactional outbox',
+    payloadJson: '{"externalReference":"NET-ALPHA-9042"}',
+    occurredAt: '2026-11-18T08:15:00Z',
+    ingestedAt: '2026-11-18T08:15:01Z',
+  },
+];
+
+export const SEED_DLQ_ITEMS: readonly DeadLetterMessage[] = [];

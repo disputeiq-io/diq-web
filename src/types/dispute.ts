@@ -9,6 +9,9 @@ export type DisputeState =
   | 'LOST'
   | 'EXPIRED';
 
+export type DocumentType =
+  'RECEIPT' | 'TRACKING' | 'TERMS_OF_SERVICE' | 'MERCHANT_REBUTTAL' | 'CARDHOLDER_STATEMENT';
+
 export interface DisputeCase {
   readonly id: string;
   readonly tenantId: string;
@@ -39,4 +42,54 @@ export interface TenantSession {
   readonly tenantName: string;
   readonly analystEmail: string;
   readonly role: string;
+}
+
+export interface CaseOutboxEvent {
+  readonly eventId: string;
+  readonly tenantId: string;
+  readonly caseId: string;
+  readonly eventType: string;
+  readonly topic: string;
+  readonly payloadJson: string;
+  readonly status: string;
+  readonly createdAt: string;
+}
+
+export interface EvidenceDocument {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly caseId: string;
+  readonly documentType: DocumentType;
+  readonly fileName: string;
+  readonly objectKey: string;
+  readonly redactedText: string;
+  readonly maskedPanCount: number;
+  readonly piiRedactedCount: number;
+  readonly extractedFields: Readonly<Record<string, string>>;
+  readonly createdAt: string;
+}
+
+export interface TimelineEvent {
+  readonly eventId: string;
+  readonly tenantId: string;
+  readonly caseId: string;
+  readonly topic: string;
+  readonly summary: string;
+  readonly payloadJson: string;
+  readonly occurredAt: string;
+  readonly ingestedAt: string;
+}
+
+export interface DeadLetterMessage {
+  readonly dlqId: string;
+  readonly tenantId: string;
+  readonly consumerGroup: string;
+  readonly originalTopic: string;
+  readonly dlqTopic: string;
+  readonly eventId: string;
+  readonly payloadJson: string;
+  readonly failureReason: string;
+  readonly failedAt: string;
+  readonly replayCount: number;
+  readonly lastReplayedAt: string | null;
 }

@@ -40,4 +40,25 @@ describe('App walking skeleton', () => {
     expect(screen.getByText('NET-ALPHA-9901')).toBeInTheDocument();
     expect(screen.getByText('Acme Cloud Services')).toBeInTheDocument();
   });
+
+  it('redacts PAN/PII in the Evidence IDP lab and replays DLQ notifications', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load Sample Receipt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Extract & Redact Evidence' }));
+
+    expect(screen.getByText(/Masked 1 PAN\(s\)/)).toBeInTheDocument();
+    expect(screen.getAllByText(/\*\*\*\*-\*\*\*\*-\*\*\*\*-1111/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/4111-1111-1111-1111/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Simulate DLQ Failure' }));
+    expect(screen.getByText(/document\.evidence\.extracted\.v1\.dlq/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replay DLQ' }));
+    expect(
+      screen.getByText(
+        /Replayed document\.evidence\.extracted\.v1 from document\.evidence\.extracted\.v1\.dlq/,
+      ),
+    ).toBeInTheDocument();
+  });
 });
