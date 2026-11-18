@@ -1,14 +1,43 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { App } from './App';
 
-describe('App', () => {
-  it('renders status with non-color label and keyboard shortcut hint', () => {
-    render(<App serviceName="DisputeIQ Triage" status="AWAITING_REVIEW" />);
+describe('App walking skeleton', () => {
+  it('renders active tenant queue and mTLS status', () => {
+    render(<App />);
 
-    expect(screen.getByRole('heading', { name: 'DisputeIQ Triage' })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Awaiting Review');
-    expect(screen.getByText('Ctrl+K')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'DisputeIQ' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Istio Ambient mTLS: STRICT');
+    expect(screen.getByText('NET-ALPHA-9042')).toBeInTheDocument();
+    expect(screen.queryByText('NET-BETA-3310')).not.toBeInTheDocument();
+  });
+
+  it('isolates disputes when switching active tenant', () => {
+    render(<App />);
+
+    const select = screen.getByLabelText('Active Tenant');
+    fireEvent.change(select, { target: { value: '22222222-2222-2222-2222-222222222222' } });
+
+    expect(screen.getByText('NET-BETA-3310')).toBeInTheDocument();
+    expect(screen.queryByText('NET-ALPHA-9042')).not.toBeInTheDocument();
+  });
+
+  it('files a new dispute into the active tenant queue', () => {
+    render(<App />);
+
+    fireEvent.change(screen.getByLabelText('External Reference'), {
+      target: { value: 'NET-ALPHA-9901' },
+    });
+    fireEvent.change(screen.getByLabelText('Merchant Name'), {
+      target: { value: 'Acme Cloud Services' },
+    });
+    fireEvent.change(screen.getByLabelText('Cardholder Claim'), {
+      target: { value: 'Unauthorized renewal charge.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Dispute' }));
+
+    expect(screen.getByText('NET-ALPHA-9901')).toBeInTheDocument();
+    expect(screen.getByText('Acme Cloud Services')).toBeInTheDocument();
   });
 });
