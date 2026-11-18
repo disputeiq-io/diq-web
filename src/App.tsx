@@ -1,4 +1,4 @@
-import { type SyntheticEvent, useMemo, useState } from 'react';
+import { type SyntheticEvent, useEffect, useMemo, useState } from 'react';
 
 import { INITIAL_DISPUTES, TENANT_SESSIONS } from './data/seedDisputes';
 import type { DisputeCase, DisputeState, TenantSession } from './types/dispute';
@@ -20,6 +20,22 @@ const STATUS_META: Record<DisputeState, StatusMeta> = {
   EXPIRED: { label: 'Expired', symbol: '!' },
 };
 
+const DEFAULT_SESSION: TenantSession = TENANT_SESSIONS[0] ?? {
+  tenantId: '11111111-1111-1111-1111-111111111111',
+  tenantName: 'Issuer Alpha',
+  analystEmail: 'analyst.alpha@issuer-alpha.example',
+  role: 'DISPUTE_ANALYST',
+};
+
+const DEV_TOKEN_BY_TENANT: Record<string, string> = {
+  '11111111-1111-1111-1111-111111111111': 'dev-token-alpha',
+  '22222222-2222-2222-2222-222222222222': 'dev-token-beta',
+};
+
+interface DisputeListPayload {
+  readonly items?: readonly DisputeCase[];
+}
+
 function formatCurrency(amountCents: number, currency: string): string {
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
@@ -31,13 +47,6 @@ function formatDate(isoTimestamp: string): string {
   return isoTimestamp.slice(0, 10);
 }
 
-const DEFAULT_SESSION: TenantSession = TENANT_SESSIONS[0] ?? {
-  tenantId: '11111111-1111-1111-1111-111111111111',
-  tenantName: 'Issuer Alpha',
-  analystEmail: 'analyst.alpha@issuer-alpha.example',
-  role: 'DISPUTE_ANALYST',
-};
-
 export interface AppProps {
   readonly serviceName?: string;
 }
@@ -45,6 +54,7 @@ export interface AppProps {
 export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   const [selectedTenantId, setSelectedTenantId] = useState<string>(DEFAULT_SESSION.tenantId);
   const [disputes, setDisputes] = useState<readonly DisputeCase[]>(INITIAL_DISPUTES);
+  const [backendMode, setBackendMode] = useState<'local-seed' | 'gateway-live'>('local-seed');
 
   const [externalReference, setExternalReference] = useState('');
   const [cardNetwork, setCardNetwork] = useState('CARDNET_SYNTH');
@@ -58,6 +68,40 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     () => TENANT_SESSIONS.find((s) => s.tenantId === selectedTenantId) ?? DEFAULT_SESSION,
     [selectedTenantId],
   );
+
+  useEffect(() => {
+    if (import.meta.env.MODE === 'test') {
+      return;
+    }
+    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    if (!token) {
+      return;
+    }
+    let cancelled = false;
+    void fetch('/api/v1/disputes', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          return;
+        }
+        const data = (await res.json()) as DisputeListPayload;
+        const items = data.items;
+        if (!cancelled && items !== undefined) {
+          setBackendMode('gateway-live');
+          setDisputes((prev) => [
+            ...items,
+            ...prev.filter((d) => d.tenantId !== activeSession.tenantId),
+          ]);
+        }
+      })
+      .catch(() => {
+        // Backend not started locally; remain in offline seed mode.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSession.tenantId]);
 
   const tenantDisputes = useMemo(
     () => disputes.filter((d) => d.tenantId === activeSession.tenantId),
@@ -84,8 +128,9 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
 
     const now = new Date();
     const deadline = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+    const optimisticId = crypto.randomUUID();
     const created: DisputeCase = {
-      id: crypto.randomUUID(),
+      id: optimisticId,
       tenantId: activeSession.tenantId,
       externalReference: trimmedRef,
       cardNetwork,
@@ -104,6 +149,40 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     setMerchantName('');
     setCardholderClaim('');
     setFormError(null);
+
+    if (import.meta.env.MODE !== 'test') {
+      const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+      if (token) {
+        void fetch('/api/v1/disputes', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': crypto.randomUUID(),
+          },
+          body: JSON.stringify({
+            externalReference: trimmedRef,
+            cardNetwork,
+            reasonCode,
+            amountCents: parsedAmount,
+            currency: 'USD',
+            merchantName: trimmedMerchant,
+            cardholderClaim: trimmedClaim,
+          }),
+        })
+          .then(async (res) => {
+            if (!res.ok) {
+              return;
+            }
+            const persisted = (await res.json()) as DisputeCase;
+            setBackendMode('gateway-live');
+            setDisputes((prev) => prev.map((d) => (d.id === optimisticId ? persisted : d)));
+          })
+          .catch(() => {
+            // Keep optimistic entry when running UI standalone.
+          });
+      }
+    }
   }
 
   return (
@@ -122,7 +201,8 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         <div>
           <h1 style={{ fontSize: '1.25rem', fontWeight: 600, margin: 0 }}>{serviceName}</h1>
           <p style={{ margin: '0.25rem 0 0', fontSize: '0.875rem', color: 'var(--diq-muted)' }}>
-            Signed in as <strong>{activeSession.analystEmail}</strong> ({activeSession.role})
+            Signed in as <strong>{activeSession.analystEmail}</strong> ({activeSession.role}) ·
+            Source: <span>{backendMode === 'gateway-live' ? 'Gateway API' : 'Local Seed'}</span>
           </p>
         </div>
 
@@ -241,7 +321,10 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
                         {formatCurrency(item.amountCents, item.currency)}
                       </td>
                       <td
-                        style={{ padding: '0.625rem 0.75rem', fontVariantNumeric: 'tabular-nums' }}
+                        style={{
+                          padding: '0.625rem 0.75rem',
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
                       >
                         {formatDate(item.responseDeadline)}
                       </td>
