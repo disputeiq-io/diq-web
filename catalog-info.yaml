@@ -1,0 +1,10 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: diq-web
+  description: DisputeIQ React/TypeScript Analyst Console
+spec:
+  type: website
+  lifecycle: experimental
+  owner: platform-team
+  system: disputeiq
