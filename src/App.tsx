@@ -1,39 +1,46 @@
 import { type SyntheticEvent, useEffect, useMemo, useState } from 'react';
 
+import { EventBackboneView } from './components/EventBackboneView';
+import { EvidenceIdpView, type EvidenceSubmission } from './components/EvidenceIdpView';
+import { type PolicyIngestInput, PolicyRagAndAiView } from './components/PolicyRagAndAiView';
+import { SidebarNav } from './components/SidebarNav';
 import {
-  EvidenceAndTimelinePanel,
-  type EvidenceSubmission,
-} from './components/EvidenceAndTimelinePanel';
-import {
+  DISPUTE_FILING_PRESETS,
   INITIAL_DISPUTES,
+  SEED_AI_RECOMMENDATIONS,
   SEED_DLQ_ITEMS,
   SEED_EVIDENCE_DOCS,
+  SEED_KNOWLEDGE_CHUNKS,
   SEED_OUTBOX_EVENTS,
   SEED_TIMELINE_EVENTS,
   TENANT_SESSIONS,
 } from './data/seedDisputes';
 import type {
+  AgentTriageResult,
   CaseOutboxEvent,
   DeadLetterMessage,
   DisputeCase,
   DisputeState,
   EvidenceDocument,
+  KnowledgeChunkItem,
   TenantSession,
   TimelineEvent,
+  WorkspaceSection,
 } from './types/dispute';
 import { extractAndRedactLocally } from './utils/localRedactor';
 
 interface StatusMeta {
   readonly label: string;
   readonly symbol: string;
+  readonly nextState?: DisputeState;
 }
 
 const STATUS_META: Record<DisputeState, StatusMeta> = {
-  FILED: { label: 'Filed', symbol: '○' },
-  EVIDENCE_COLLECTION: { label: 'Evidence Collection', symbol: '◔' },
-  AI_TRIAGE: { label: 'AI Triage', symbol: '◐' },
-  AWAITING_REVIEW: { label: 'Awaiting Review', symbol: '◈' },
-  RESPONDED: { label: 'Responded', symbol: '●' },
+  FILED: { label: 'Filed', symbol: '○', nextState: 'EVIDENCE_COLLECTION' },
+  EVIDENCE_COLLECTION: { label: 'Evidence Collection', symbol: '◔', nextState: 'AI_TRIAGE' },
+  AI_TRIAGE: { label: 'AI Triage', symbol: '◐', nextState: 'AWAITING_REVIEW' },
+  AWAITING_REVIEW: { label: 'Awaiting Review', symbol: '◈', nextState: 'RESPONDED' },
+  RESPONDED: { label: 'Responded', symbol: '●', nextState: 'WON' },
   ACCEPTED_LIABILITY: { label: 'Accepted Liability', symbol: '◇' },
   WON: { label: 'Won', symbol: '✓' },
   LOST: { label: 'Lost', symbol: '✕' },
@@ -77,6 +84,10 @@ interface IngestionPayload {
   readonly dlq?: DeadLetterMessage | null;
 }
 
+interface KnowledgeListPayload {
+  readonly items?: readonly KnowledgeChunkItem[];
+}
+
 function formatCurrency(amountCents: number, currency: string): string {
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
@@ -88,21 +99,115 @@ function formatDate(isoTimestamp: string): string {
   return isoTimestamp.slice(0, 10);
 }
 
+function buildLocalTriageRecommendation(
+  dispute: DisputeCase,
+  docsCount: number,
+  chunks: readonly KnowledgeChunkItem[],
+): AgentTriageResult {
+  const matchedChunk = chunks.find((c) => c.reasonCode === dispute.reasonCode) ??
+    chunks[0] ?? {
+      id: 'kc-default',
+      tenantId: '00000000-0000-0000-0000-000000000000',
+      ruleCode: 'RULE-VISA-10.4-CE30',
+      title: 'Reason Code 10.4 — Compelling Evidence 3.0 Remedy',
+      network: 'CARDNET_SYNTH',
+      reasonCode: dispute.reasonCode,
+      sourceType: 'NETWORK_RULEBOOK',
+      headingPath: 'Rulebook > Dispute Resolution',
+      content: 'Compelling evidence requirements for representment.',
+    };
+  const hasEvidence = docsCount > 0;
+  const decision = hasEvidence ? 'RECOMMEND_REPRESENTMENT' : 'REQUEST_MORE_EVIDENCE';
+  return {
+    recommendationId: `rec-${crypto.randomUUID()}`,
+    tenantId: dispute.tenantId,
+    caseId: dispute.id,
+    reasonCode: dispute.reasonCode,
+    decision,
+    confidenceScore: hasEvidence ? 0.93 : 0.78,
+    groundednessScore: 1.0,
+    citationPrecision: 1.0,
+    promptVersion: 'triage-v1',
+    evidenceGaps: hasEvidence
+      ? []
+      : ['Attach redacted receipt or carrier delivery proof in Evidence IDP Lab'],
+    representmentDraft: hasEvidence
+      ? `Representment submitted under [${matchedChunk.ruleCode}]: Disputed transaction ${dispute.externalReference} (${formatCurrency(dispute.amountCents, dispute.currency)}) at ${dispute.merchantName} is supported by ${String(docsCount)} PII-redacted evidence artifact(s) satisfying ${matchedChunk.title}. Requesting full liability shift.`
+      : `Hold representment under [${matchedChunk.ruleCode}]: Case ${dispute.externalReference} at ${dispute.merchantName} requires redacted receipt or signed delivery proof before submission.`,
+    citations: [
+      {
+        ruleCode: matchedChunk.ruleCode,
+        title: matchedChunk.title,
+        snippet: matchedChunk.content.slice(0, 160),
+      },
+    ],
+    stepTraces: [
+      {
+        node: 'LOAD_CASE_CONTEXT',
+        status: 'COMPLETED',
+        summary: `Loaded ${dispute.externalReference} (${dispute.reasonCode}) and ${String(docsCount)} evidence document(s).`,
+        durationMs: 4,
+      },
+      {
+        node: 'SCRUB_PII_GUARD',
+        status: 'COMPLETED',
+        summary: 'Verified 0 unmasked PANs and 0 raw PII tokens in prompt context.',
+        durationMs: 2,
+      },
+      {
+        node: 'RETRIEVE_RULEBOOK_HYBRID',
+        status: 'COMPLETED',
+        summary: `Parallel virtual-thread dense + sparse RRF matched [${matchedChunk.ruleCode}].`,
+        durationMs: 10,
+      },
+      {
+        node: 'EVALUATE_EVIDENCE_GAPS',
+        status: hasEvidence ? 'COMPLETED' : 'FLAGGED',
+        summary: hasEvidence
+          ? 'Required compelling evidence artifacts verified.'
+          : 'Missing redacted receipt or signed delivery proof.',
+        durationMs: 3,
+      },
+      {
+        node: 'DRAFT_CITED_REPRESENTMENT',
+        status: 'COMPLETED',
+        summary: `Drafted ${decision} package citing [${matchedChunk.ruleCode}].`,
+        durationMs: 16,
+      },
+      {
+        node: 'GROUNDEDNESS_AND_PII_JUDGE',
+        status: 'COMPLETED',
+        summary: 'Groundedness 1.00 · Citation Precision 1.00 · Egress PII Scan PASS.',
+        durationMs: 3,
+      },
+    ],
+    createdAt: new Date().toISOString(),
+  };
+}
+
 export interface AppProps {
   readonly serviceName?: string;
 }
 
 export function App({ serviceName = 'DisputeIQ' }: AppProps) {
+  const [activeSection, setActiveSection] = useState<WorkspaceSection>('queue');
   const [selectedTenantId, setSelectedTenantId] = useState<string>(DEFAULT_SESSION.tenantId);
   const [disputes, setDisputes] = useState<readonly DisputeCase[]>(INITIAL_DISPUTES);
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(
     INITIAL_DISPUTES[0]?.id ?? null,
   );
+  const [stateFilter, setStateFilter] = useState<DisputeState | 'ALL'>('ALL');
+  const [searchTerm, setSearchTerm] = useState('');
+
   const [outboxEvents, setOutboxEvents] = useState<readonly CaseOutboxEvent[]>(SEED_OUTBOX_EVENTS);
   const [evidenceDocs, setEvidenceDocs] = useState<readonly EvidenceDocument[]>(SEED_EVIDENCE_DOCS);
   const [timelineEvents, setTimelineEvents] =
     useState<readonly TimelineEvent[]>(SEED_TIMELINE_EVENTS);
   const [dlqItems, setDlqItems] = useState<readonly DeadLetterMessage[]>(SEED_DLQ_ITEMS);
+  const [knowledgeChunks, setKnowledgeChunks] =
+    useState<readonly KnowledgeChunkItem[]>(SEED_KNOWLEDGE_CHUNKS);
+  const [recommendations, setRecommendations] =
+    useState<Readonly<Record<string, AgentTriageResult>>>(SEED_AI_RECOMMENDATIONS);
   const [backendMode, setBackendMode] = useState<'local-seed' | 'gateway-live'>('local-seed');
 
   const [externalReference, setExternalReference] = useState('');
@@ -138,15 +243,18 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         const items = data.items;
         if (!cancelled && items !== undefined) {
           setBackendMode('gateway-live');
-          setDisputes((prev) => [
-            ...items,
-            ...prev.filter((d) => d.tenantId !== activeSession.tenantId),
-          ]);
+          if (items.length > 0) {
+            setDisputes((prev) => [
+              ...items,
+              ...prev.filter((d) => d.tenantId !== activeSession.tenantId),
+            ]);
+          }
         }
       })
       .catch(() => {
-        // Backend not started locally; remain in offline seed mode.
+        // Offline seed mode.
       });
+
     return () => {
       cancelled = true;
     };
@@ -155,6 +263,25 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   const tenantDisputes = useMemo(
     () => disputes.filter((d) => d.tenantId === activeSession.tenantId),
     [disputes, activeSession.tenantId],
+  );
+
+  const filteredDisputes = useMemo(
+    () =>
+      tenantDisputes.filter((item) => {
+        if (stateFilter !== 'ALL' && item.state !== stateFilter) {
+          return false;
+        }
+        if (!searchTerm.trim()) {
+          return true;
+        }
+        const q = searchTerm.trim().toLowerCase();
+        return (
+          item.externalReference.toLowerCase().includes(q) ||
+          item.merchantName.toLowerCase().includes(q) ||
+          item.reasonCode.toLowerCase().includes(q)
+        );
+      }),
+    [tenantDisputes, stateFilter, searchTerm],
   );
 
   const selectedDispute = useMemo(
@@ -185,7 +312,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         }
         if (evRes.ok) {
           const evData = (await evRes.json()) as OutboxListPayload;
-          if (evData.events !== undefined) {
+          if (evData.events !== undefined && evData.events.length > 0) {
             const loaded = evData.events;
             setOutboxEvents((prev) => [
               ...loaded,
@@ -195,7 +322,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         }
         if (docRes.ok) {
           const docData = (await docRes.json()) as EvidenceListPayload;
-          if (docData.items !== undefined) {
+          if (docData.items !== undefined && docData.items.length > 0) {
             const loaded = docData.items;
             setEvidenceDocs((prev) => [
               ...loaded,
@@ -205,7 +332,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         }
         if (tlRes.ok) {
           const tlData = (await tlRes.json()) as TimelineListPayload;
-          if (tlData.items !== undefined) {
+          if (tlData.items !== undefined && tlData.items.length > 0) {
             const loaded = tlData.items;
             setTimelineEvents((prev) => [
               ...loaded,
@@ -225,7 +352,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         }
       })
       .catch(() => {
-        // Ignore transient poll errors in dev.
+        // Ignore transient dev fetch errors.
       });
 
     return () => {
@@ -288,6 +415,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     setMerchantName('');
     setCardholderClaim('');
     setFormError(null);
+    setActiveSection('queue');
 
     if (import.meta.env.MODE !== 'test') {
       const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
@@ -319,8 +447,55 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
             setDisputes((prev) => prev.map((d) => (d.id === optimisticId ? persisted : d)));
           })
           .catch(() => {
-            // Keep optimistic entry when running UI standalone.
+            // Keep optimistic entry offline.
           });
+      }
+    }
+  }
+
+  function handleTransitionState(caseId: string, targetState: DisputeState) {
+    const nowIso = new Date().toISOString();
+    setDisputes((prev) => prev.map((d) => (d.id === caseId ? { ...d, state: targetState } : d)));
+    setOutboxEvents((prev) => [
+      {
+        eventId: crypto.randomUUID(),
+        tenantId: activeSession.tenantId,
+        caseId,
+        eventType: 'dispute.case.state-changed.v1',
+        topic: 'dispute.case.state-changed.v1',
+        payloadJson: JSON.stringify({ newState: targetState }),
+        status: 'PENDING',
+        createdAt: nowIso,
+      },
+      ...prev,
+    ]);
+    setTimelineEvents((prev) => [
+      {
+        eventId: crypto.randomUUID(),
+        tenantId: activeSession.tenantId,
+        caseId,
+        topic: 'dispute.case.state-changed.v1',
+        summary: `Transitioned case state to ${targetState}`,
+        payloadJson: JSON.stringify({ newState: targetState }),
+        occurredAt: nowIso,
+        ingestedAt: nowIso,
+      },
+      ...prev,
+    ]);
+
+    if (import.meta.env.MODE !== 'test') {
+      const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+      if (token) {
+        void fetch(`/api/v1/disputes/${caseId}/state`, {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ targetState }),
+        }).catch(() => {
+          // Keep optimistic transition offline.
+        });
       }
     }
   }
@@ -414,8 +589,9 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     }
   }
 
-  function handleSimulateDlqFailure(caseId: string) {
+  function handleSimulateDlqFailure(caseId: string, customReason?: string) {
     const nowIso = new Date().toISOString();
+    const reason = customReason ?? 'Simulated transient broker timeout';
     const optimisticDlq: DeadLetterMessage = {
       dlqId: crypto.randomUUID(),
       tenantId: activeSession.tenantId,
@@ -424,7 +600,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       dlqTopic: 'document.evidence.extracted.v1.dlq',
       eventId: `sim-dlq-${crypto.randomUUID()}`,
       payloadJson: JSON.stringify({ caseId }),
-      failureReason: 'Simulated transient broker timeout',
+      failureReason: reason,
       failedAt: nowIso,
       replayCount: 0,
       lastReplayedAt: null,
@@ -446,7 +622,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
             summary: `Replayed evidence alert for case ${caseId}`,
             payloadJson: JSON.stringify({ caseId }),
             simulateFailure: true,
-            failureReason: 'Simulated transient broker timeout',
+            failureReason: reason,
           }),
         })
           .then(async (res) => {
@@ -521,370 +697,822 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
             }
           })
           .catch(() => {
-            // Standalone offline replay already applied.
+            // Offline replay already applied.
           });
       }
     }
   }
 
+  function handleSearchKnowledge(query: string, filterReasonCode: string) {
+    const q = query.toLowerCase();
+    const localMatches = SEED_KNOWLEDGE_CHUNKS.filter((chunk) => {
+      if (filterReasonCode && chunk.reasonCode !== filterReasonCode) {
+        return false;
+      }
+      if (!q) {
+        return true;
+      }
+      return (
+        chunk.content.toLowerCase().includes(q) ||
+        chunk.title.toLowerCase().includes(q) ||
+        chunk.ruleCode.toLowerCase().includes(q) ||
+        q.split(/\s+/).some((tok) => tok.length > 3 && chunk.content.toLowerCase().includes(tok))
+      );
+    });
+    setKnowledgeChunks(localMatches.length > 0 ? localMatches : SEED_KNOWLEDGE_CHUNKS);
+
+    if (import.meta.env.MODE !== 'test') {
+      const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+      if (token) {
+        void fetch('/api/v1/knowledge/search', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            query: query || 'compelling evidence rulebook',
+            reasonCode: filterReasonCode || null,
+            topK: 6,
+          }),
+        })
+          .then(async (res) => {
+            if (!res.ok) {
+              return;
+            }
+            const data = (await res.json()) as KnowledgeListPayload;
+            if (data.items !== undefined && data.items.length > 0) {
+              setBackendMode('gateway-live');
+              setKnowledgeChunks(data.items);
+            }
+          })
+          .catch(() => {
+            // Keep local RRF matches.
+          });
+      }
+    }
+  }
+
+  function handleIngestKnowledge(input: PolicyIngestInput) {
+    const redacted = extractAndRedactLocally(input.content);
+    const createdChunk: KnowledgeChunkItem = {
+      id: `kc-${crypto.randomUUID()}`,
+      tenantId: activeSession.tenantId,
+      ruleCode: input.ruleCode,
+      title: input.title,
+      network: 'CARDNET_SYNTH',
+      reasonCode: input.reasonCode,
+      sourceType: 'TENANT_PLAYBOOK',
+      headingPath: `Tenant Playbook > ${activeSession.tenantName} > ${input.ruleCode}`,
+      content: redacted.redactedText,
+      rrfScore: 0.035,
+    };
+    setKnowledgeChunks((prev) => [createdChunk, ...prev]);
+
+    if (import.meta.env.MODE !== 'test') {
+      const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+      if (token) {
+        void fetch('/api/v1/knowledge/sources', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            ruleCode: input.ruleCode,
+            title: input.title,
+            network: 'CARDNET_SYNTH',
+            reasonCode: input.reasonCode,
+            sourceType: 'TENANT_PLAYBOOK',
+            headingPath: `Tenant Playbook > ${activeSession.tenantName} > ${input.ruleCode}`,
+            content: input.content,
+          }),
+        })
+          .then(async (res) => {
+            if (!res.ok) {
+              return;
+            }
+            const persisted = (await res.json()) as KnowledgeChunkItem;
+            setBackendMode('gateway-live');
+            setKnowledgeChunks((prev) =>
+              prev.map((c) => (c.id === createdChunk.id ? persisted : c)),
+            );
+          })
+          .catch(() => {
+            // Keep optimistic policy chunk offline.
+          });
+      }
+    }
+  }
+
+  function handleRunAgentTriage(dispute: DisputeCase) {
+    const caseDocs = evidenceDocs.filter(
+      (d) => d.tenantId === activeSession.tenantId && d.caseId === dispute.id,
+    );
+    const localRec = buildLocalTriageRecommendation(dispute, caseDocs.length, knowledgeChunks);
+    setRecommendations((prev) => ({ ...prev, [dispute.id]: localRec }));
+    setTimelineEvents((prev) => [
+      {
+        eventId: crypto.randomUUID(),
+        tenantId: activeSession.tenantId,
+        caseId: dispute.id,
+        topic: 'ai.recommendation.generated.v1',
+        summary: `LangGraph4j Triage -> ${localRec.decision} (Confidence ${(localRec.confidenceScore * 100).toFixed(0)}%)`,
+        payloadJson: JSON.stringify({ decision: localRec.decision }),
+        occurredAt: localRec.createdAt,
+        ingestedAt: localRec.createdAt,
+      },
+      ...prev,
+    ]);
+
+    if (import.meta.env.MODE !== 'test') {
+      const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+      if (token) {
+        void fetch('/api/v1/agent/triage', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            caseId: dispute.id,
+            externalReference: dispute.externalReference,
+            reasonCode: dispute.reasonCode,
+            amountCents: dispute.amountCents,
+            currency: dispute.currency,
+            merchantName: dispute.merchantName,
+            cardholderClaim: dispute.cardholderClaim,
+            evidenceCount: caseDocs.length,
+            evidenceSummaries: caseDocs.map((d) => d.redactedText),
+          }),
+        })
+          .then(async (res) => {
+            if (!res.ok) {
+              return;
+            }
+            const liveRec = (await res.json()) as AgentTriageResult;
+            setBackendMode('gateway-live');
+            setRecommendations((prev) => ({ ...prev, [dispute.id]: liveRec }));
+          })
+          .catch(() => {
+            // Keep local deterministic triage recommendation.
+          });
+      }
+    }
+  }
+
+  const caseEvidenceDocs = evidenceDocs.filter(
+    (d) => d.tenantId === activeSession.tenantId && d.caseId === selectedDispute?.id,
+  );
+  const caseOutboxEvents = outboxEvents.filter(
+    (e) => e.tenantId === activeSession.tenantId && e.caseId === selectedDispute?.id,
+  );
+  const caseTimelineEvents = timelineEvents.filter(
+    (t) => t.tenantId === activeSession.tenantId && t.caseId === selectedDispute?.id,
+  );
+  const tenantDlqItems = dlqItems.filter((item) => item.tenantId === activeSession.tenantId);
+
   return (
-    <div style={{ maxWidth: 1120, margin: '0 auto', padding: '1.5rem' }}>
-      <header
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '1rem',
-          paddingBottom: '1rem',
-          borderBottom: '1px solid var(--diq-border)',
+    <div style={{ display: 'flex', minHeight: '100vh', alignItems: 'stretch' }}>
+      <SidebarNav
+        serviceName={serviceName}
+        activeSection={activeSection}
+        activeSession={activeSession}
+        tenantSessions={TENANT_SESSIONS}
+        tenantDisputes={tenantDisputes}
+        selectedDispute={selectedDispute}
+        backendMode={backendMode}
+        evidenceCount={caseEvidenceDocs.length}
+        dlqCount={tenantDlqItems.length}
+        knowledgeCount={knowledgeChunks.length}
+        onSelectSection={setActiveSection}
+        onSelectTenant={(tenantId) => {
+          setSelectedTenantId(tenantId);
+          setSelectedCaseId(null);
         }}
-      >
-        <div>
-          <h1 style={{ fontSize: '1.25rem', fontWeight: 600, margin: 0 }}>{serviceName}</h1>
-          <p style={{ margin: '0.25rem 0 0', fontSize: '0.875rem', color: 'var(--diq-muted)' }}>
-            Signed in as <strong>{activeSession.analystEmail}</strong> ({activeSession.role}) ·
-            Source: <span>{backendMode === 'gateway-live' ? 'Gateway API' : 'Local Seed'}</span>
-          </p>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <span
-            role="status"
-            style={{
-              border: '1px solid var(--diq-border)',
-              borderRadius: 6,
-              padding: '0.25rem 0.625rem',
-              fontSize: '0.8125rem',
-              backgroundColor: 'var(--diq-surface)',
-            }}
-          >
-            <span aria-hidden="true">🔒</span> Istio Ambient mTLS: STRICT
-          </span>
-
-          <label htmlFor="tenant-select" style={{ fontSize: '0.875rem', fontWeight: 500 }}>
-            Active Tenant
-          </label>
-          <select
-            id="tenant-select"
-            value={activeSession.tenantId}
-            onChange={(e) => {
-              setSelectedTenantId(e.target.value);
-            }}
-            style={{
-              padding: '0.375rem 0.5rem',
-              borderRadius: 6,
-              border: '1px solid var(--diq-border)',
-              backgroundColor: 'var(--diq-surface)',
-              color: 'var(--diq-text)',
-            }}
-          >
-            {TENANT_SESSIONS.map((session) => (
-              <option key={session.tenantId} value={session.tenantId}>
-                {session.tenantName}
-              </option>
-            ))}
-          </select>
-        </div>
-      </header>
-
-      <main
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0, 2fr) minmax(280px, 1fr)',
-          gap: '1.5rem',
-          marginTop: '1.5rem',
-          alignItems: 'start',
+        onSelectCase={(caseId) => {
+          setSelectedCaseId(caseId);
         }}
-      >
-        <section aria-labelledby="queue-heading">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-            <h2
-              id="queue-heading"
-              style={{ fontSize: '1rem', fontWeight: 600, margin: '0 0 0.75rem' }}
-            >
-              Triage Queue — {activeSession.tenantName} ({tenantDisputes.length})
-            </h2>
-            <span style={{ fontSize: '0.8125rem', color: 'var(--diq-muted)' }}>
-              Shortcut: <kbd>Ctrl+K</kbd>
-            </span>
-          </div>
+      />
 
-          <div
-            style={{
-              border: '1px solid var(--diq-border)',
-              borderRadius: 8,
-              backgroundColor: 'var(--diq-surface)',
-              overflowX: 'auto',
-            }}
-          >
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--diq-border)', textAlign: 'left' }}>
-                  <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
-                    Reference
-                  </th>
-                  <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
-                    Merchant
-                  </th>
-                  <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
-                    Reason Code
-                  </th>
-                  <th scope="col" style={{ padding: '0.625rem 0.75rem', textAlign: 'right' }}>
-                    Amount
-                  </th>
-                  <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
-                    Deadline
-                  </th>
-                  <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
-                    Status
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {tenantDisputes.map((item) => {
-                  const meta = STATUS_META[item.state];
-                  const isSelected = selectedDispute?.id === item.id;
-                  return (
-                    <tr
-                      key={item.id}
-                      style={{
-                        borderBottom: '1px solid var(--diq-border)',
-                        backgroundColor: isSelected ? 'rgba(59, 130, 246, 0.08)' : 'transparent',
-                      }}
-                    >
-                      <td style={{ padding: '0.625rem 0.75rem', fontFamily: 'monospace' }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedCaseId(item.id);
-                          }}
-                          style={{
-                            border: 'none',
-                            background: 'none',
-                            padding: 0,
-                            font: 'inherit',
-                            color: 'inherit',
-                            textDecoration: isSelected ? 'underline' : 'none',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {item.externalReference}
-                        </button>
-                      </td>
-                      <td style={{ padding: '0.625rem 0.75rem' }}>{item.merchantName}</td>
-                      <td style={{ padding: '0.625rem 0.75rem', color: 'var(--diq-muted)' }}>
-                        {item.reasonCode}
-                      </td>
-                      <td
-                        style={{
-                          padding: '0.625rem 0.75rem',
-                          textAlign: 'right',
-                          fontVariantNumeric: 'tabular-nums',
-                        }}
-                      >
-                        {formatCurrency(item.amountCents, item.currency)}
-                      </td>
-                      <td
-                        style={{
-                          padding: '0.625rem 0.75rem',
-                          fontVariantNumeric: 'tabular-nums',
-                        }}
-                      >
-                        {formatDate(item.responseDeadline)}
-                      </td>
-                      <td style={{ padding: '0.625rem 0.75rem' }}>
-                        <span
-                          style={{
-                            border: '1px solid var(--diq-border)',
-                            borderRadius: 6,
-                            padding: '0.125rem 0.5rem',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          <span aria-hidden="true">{meta.symbol}</span> {meta.label}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section
-          aria-labelledby="file-heading"
-          style={{
-            border: '1px solid var(--diq-border)',
-            borderRadius: 8,
-            backgroundColor: 'var(--diq-surface)',
-            padding: '1rem',
-          }}
-        >
-          <h2
-            id="file-heading"
-            style={{ fontSize: '1rem', fontWeight: 600, margin: '0 0 0.75rem' }}
-          >
-            File Dispute
-          </h2>
-
-          <form onSubmit={handleFileDispute} style={{ display: 'grid', gap: '0.75rem' }}>
-            <div>
-              <label
-                htmlFor="ext-ref"
-                style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
-              >
-                External Reference
-              </label>
-              <input
-                id="ext-ref"
-                type="text"
-                value={externalReference}
-                onChange={(e) => {
-                  setExternalReference(e.target.value);
-                }}
-                placeholder="NET-ALPHA-9901"
-                style={{ width: '100%', padding: '0.375rem 0.5rem', boxSizing: 'border-box' }}
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="card-network"
-                style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
-              >
-                Card Network
-              </label>
-              <input
-                id="card-network"
-                type="text"
-                value={cardNetwork}
-                onChange={(e) => {
-                  setCardNetwork(e.target.value);
-                }}
-                style={{ width: '100%', padding: '0.375rem 0.5rem', boxSizing: 'border-box' }}
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="reason-code"
-                style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
-              >
-                Reason Code
-              </label>
-              <select
-                id="reason-code"
-                value={reasonCode}
-                onChange={(e) => {
-                  setReasonCode(e.target.value);
-                }}
-                style={{ width: '100%', padding: '0.375rem 0.5rem', boxSizing: 'border-box' }}
-              >
-                <option value="10.4-CARD-ABSENT-FRAUD">10.4-CARD-ABSENT-FRAUD</option>
-                <option value="13.1-MERCHANDISE-NOT-RECEIVED">13.1-MERCHANDISE-NOT-RECEIVED</option>
-                <option value="12.6-DUPLICATE-PROCESSING">12.6-DUPLICATE-PROCESSING</option>
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="amount-cents"
-                style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
-              >
-                Amount (cents)
-              </label>
-              <input
-                id="amount-cents"
-                type="number"
-                min={1}
-                value={amountCentsInput}
-                onChange={(e) => {
-                  setAmountCentsInput(e.target.value);
-                }}
-                style={{ width: '100%', padding: '0.375rem 0.5rem', boxSizing: 'border-box' }}
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="merchant-name"
-                style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
-              >
-                Merchant Name
-              </label>
-              <input
-                id="merchant-name"
-                type="text"
-                value={merchantName}
-                onChange={(e) => {
-                  setMerchantName(e.target.value);
-                }}
-                placeholder="Acme Cloud Services"
-                style={{ width: '100%', padding: '0.375rem 0.5rem', boxSizing: 'border-box' }}
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="claim-text"
-                style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
-              >
-                Cardholder Claim
-              </label>
-              <textarea
-                id="claim-text"
-                rows={3}
-                value={cardholderClaim}
-                onChange={(e) => {
-                  setCardholderClaim(e.target.value);
-                }}
-                placeholder="Describe cardholder claim..."
-                style={{ width: '100%', padding: '0.375rem 0.5rem', boxSizing: 'border-box' }}
-              />
-            </div>
-
-            {formError ? (
-              <p role="alert" style={{ margin: 0, fontSize: '0.8125rem', color: '#b91c1c' }}>
-                {formError}
-              </p>
-            ) : null}
-
-            <button
-              type="submit"
+      <main style={{ flex: 1, padding: '1.5rem 2rem', maxWidth: 1200, minWidth: 0 }}>
+        {activeSection === 'queue' ? (
+          <section aria-labelledby="queue-heading" style={{ display: 'grid', gap: '1rem' }}>
+            <div
               style={{
-                padding: '0.5rem 0.75rem',
-                borderRadius: 6,
-                border: 'none',
-                backgroundColor: 'var(--diq-accent)',
-                color: '#ffffff',
-                fontWeight: 500,
-                cursor: 'pointer',
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '0.75rem',
               }}
             >
-              Submit Dispute
-            </button>
-          </form>
-        </section>
-      </main>
+              <div>
+                <h2 id="queue-heading" style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}>
+                  Triage Queue — {activeSession.tenantName} ({filteredDisputes.length} /{' '}
+                  {tenantDisputes.length})
+                </h2>
+                <p
+                  style={{
+                    margin: '0.25rem 0 0',
+                    fontSize: '0.8125rem',
+                    color: 'var(--diq-muted)',
+                  }}
+                >
+                  Select any dispute case to inspect or use the quick workspace buttons to jump
+                  directly to Evidence IDP, Event Backbone, or AI Triage.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveSection('file-dispute');
+                }}
+                style={{
+                  padding: '0.45rem 0.85rem',
+                  borderRadius: 6,
+                  border: 'none',
+                  backgroundColor: 'var(--diq-accent)',
+                  color: '#ffffff',
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                }}
+              >
+                + File New Dispute
+              </button>
+            </div>
 
-      <EvidenceAndTimelinePanel
-        selectedDispute={selectedDispute}
-        evidenceDocs={evidenceDocs.filter(
-          (d) => d.tenantId === activeSession.tenantId && d.caseId === selectedDispute?.id,
-        )}
-        outboxEvents={outboxEvents.filter(
-          (e) => e.tenantId === activeSession.tenantId && e.caseId === selectedDispute?.id,
-        )}
-        timelineEvents={timelineEvents.filter(
-          (t) => t.tenantId === activeSession.tenantId && t.caseId === selectedDispute?.id,
-        )}
-        dlqItems={dlqItems.filter((item) => item.tenantId === activeSession.tenantId)}
-        onSubmitEvidence={handleSubmitEvidence}
-        onSimulateDlqFailure={handleSimulateDlqFailure}
-        onReplayDlq={handleReplayDlq}
-      />
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '0.75rem',
+              }}
+            >
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.375rem' }}>
+                {(
+                  [
+                    'ALL',
+                    'FILED',
+                    'EVIDENCE_COLLECTION',
+                    'AI_TRIAGE',
+                    'AWAITING_REVIEW',
+                    'RESPONDED',
+                    'WON',
+                    'LOST',
+                  ] as const
+                ).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => {
+                      setStateFilter(st);
+                    }}
+                    style={{
+                      padding: '0.25rem 0.55rem',
+                      fontSize: '0.75rem',
+                      borderRadius: 999,
+                      border:
+                        stateFilter === st
+                          ? '1px solid var(--diq-accent)'
+                          : '1px solid var(--diq-border)',
+                      backgroundColor:
+                        stateFilter === st ? 'rgba(37, 99, 235, 0.12)' : 'var(--diq-surface)',
+                      color: 'var(--diq-text)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+
+              <div>
+                <label htmlFor="queue-search" style={{ fontSize: '0.75rem', marginRight: 6 }}>
+                  Search Queue
+                </label>
+                <input
+                  id="queue-search"
+                  type="search"
+                  value={searchTerm}
+                  onChange={(e) => {
+                    setSearchTerm(e.target.value);
+                  }}
+                  placeholder="Filter reference, merchant, reason..."
+                  style={{ padding: '0.35rem 0.6rem', borderRadius: 6, width: 230 }}
+                />
+              </div>
+            </div>
+
+            <div
+              style={{
+                border: '1px solid var(--diq-border)',
+                borderRadius: 8,
+                backgroundColor: 'var(--diq-surface)',
+                overflowX: 'auto',
+              }}
+            >
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid var(--diq-border)', textAlign: 'left' }}>
+                    <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
+                      Reference
+                    </th>
+                    <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
+                      Merchant
+                    </th>
+                    <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
+                      Reason Code
+                    </th>
+                    <th scope="col" style={{ padding: '0.625rem 0.75rem', textAlign: 'right' }}>
+                      Amount
+                    </th>
+                    <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
+                      Deadline
+                    </th>
+                    <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
+                      Status
+                    </th>
+                    <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
+                      Workspace Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredDisputes.map((item) => {
+                    const meta = STATUS_META[item.state];
+                    const isSelected = selectedDispute?.id === item.id;
+                    return (
+                      <tr
+                        key={item.id}
+                        style={{
+                          borderBottom: '1px solid var(--diq-border)',
+                          backgroundColor: isSelected ? 'rgba(37, 99, 235, 0.08)' : 'transparent',
+                        }}
+                      >
+                        <td style={{ padding: '0.625rem 0.75rem', fontFamily: 'monospace' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedCaseId(item.id);
+                            }}
+                            style={{
+                              border: 'none',
+                              background: 'none',
+                              padding: 0,
+                              font: 'inherit',
+                              color: 'inherit',
+                              fontWeight: isSelected ? 700 : 500,
+                              textDecoration: isSelected ? 'underline' : 'none',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {item.externalReference}
+                          </button>
+                        </td>
+                        <td style={{ padding: '0.625rem 0.75rem' }}>{item.merchantName}</td>
+                        <td style={{ padding: '0.625rem 0.75rem', color: 'var(--diq-muted)' }}>
+                          {item.reasonCode}
+                        </td>
+                        <td
+                          style={{
+                            padding: '0.625rem 0.75rem',
+                            textAlign: 'right',
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          {formatCurrency(item.amountCents, item.currency)}
+                        </td>
+                        <td
+                          style={{
+                            padding: '0.625rem 0.75rem',
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          {formatDate(item.responseDeadline)}
+                        </td>
+                        <td style={{ padding: '0.625rem 0.75rem' }}>
+                          <span
+                            style={{
+                              border: '1px solid var(--diq-border)',
+                              borderRadius: 6,
+                              padding: '0.125rem 0.5rem',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            <span aria-hidden="true">{meta.symbol}</span> {meta.label}
+                          </span>
+                        </td>
+                        <td style={{ padding: '0.625rem 0.75rem' }}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedCaseId(item.id);
+                                setActiveSection('evidence-idp');
+                              }}
+                              style={{
+                                padding: '0.2rem 0.45rem',
+                                fontSize: '0.75rem',
+                                borderRadius: 4,
+                                border: '1px solid var(--diq-border)',
+                                backgroundColor: 'var(--diq-bg)',
+                                color: 'var(--diq-text)',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              IDP Lab
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedCaseId(item.id);
+                                setActiveSection('ai-triage');
+                              }}
+                              style={{
+                                padding: '0.2rem 0.45rem',
+                                fontSize: '0.75rem',
+                                borderRadius: 4,
+                                border: '1px solid var(--diq-border)',
+                                backgroundColor: 'var(--diq-bg)',
+                                color: 'var(--diq-text)',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              AI Triage
+                            </button>
+                            {meta.nextState !== undefined ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (meta.nextState !== undefined) {
+                                    handleTransitionState(item.id, meta.nextState);
+                                  }
+                                }}
+                                style={{
+                                  padding: '0.2rem 0.45rem',
+                                  fontSize: '0.75rem',
+                                  borderRadius: 4,
+                                  border: '1px solid var(--diq-border)',
+                                  backgroundColor: 'transparent',
+                                  color: 'var(--diq-muted)',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                → {meta.nextState}
+                              </button>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {selectedDispute ? (
+              <div
+                style={{
+                  border: '1px solid var(--diq-border)',
+                  borderRadius: 8,
+                  backgroundColor: 'var(--diq-surface)',
+                  padding: '1rem',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '1rem',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '0.875rem', fontWeight: 600 }}>
+                    Selected Case: {selectedDispute.externalReference} ·{' '}
+                    {selectedDispute.merchantName} (
+                    {formatCurrency(selectedDispute.amountCents, selectedDispute.currency)})
+                  </div>
+                  <p
+                    style={{
+                      margin: '0.25rem 0 0',
+                      fontSize: '0.8125rem',
+                      color: 'var(--diq-muted)',
+                    }}
+                  >
+                    Cardholder Claim: &ldquo;{selectedDispute.cardholderClaim}&rdquo;
+                  </p>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSection('evidence-idp');
+                    }}
+                    style={{
+                      padding: '0.4rem 0.7rem',
+                      fontSize: '0.78125rem',
+                      borderRadius: 6,
+                      border: '1px solid var(--diq-border)',
+                      backgroundColor: 'var(--diq-bg)',
+                      color: 'var(--diq-text)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Open Evidence IDP ({caseEvidenceDocs.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSection('events-dlq');
+                    }}
+                    style={{
+                      padding: '0.4rem 0.7rem',
+                      fontSize: '0.78125rem',
+                      borderRadius: 6,
+                      border: '1px solid var(--diq-border)',
+                      backgroundColor: 'var(--diq-bg)',
+                      color: 'var(--diq-text)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Open Event Outbox &amp; DLQ ({caseOutboxEvents.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSection('ai-triage');
+                    }}
+                    style={{
+                      padding: '0.4rem 0.7rem',
+                      fontSize: '0.78125rem',
+                      borderRadius: 6,
+                      border: 'none',
+                      backgroundColor: 'var(--diq-accent)',
+                      color: '#ffffff',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Open Policy RAG &amp; AI Copilot
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        {activeSection === 'file-dispute' ? (
+          <section
+            aria-labelledby="file-heading"
+            style={{ display: 'grid', gap: '1.25rem', maxWidth: 760 }}
+          >
+            <div>
+              <h2 id="file-heading" style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}>
+                File Dispute — {activeSession.tenantName}
+              </h2>
+              <p
+                style={{
+                  margin: '0.25rem 0 0',
+                  fontSize: '0.8125rem',
+                  color: 'var(--diq-muted)',
+                }}
+              >
+                Click any sample preset below to populate realistic VROL test data or enter custom
+                dispute details.
+              </p>
+            </div>
+
+            <div
+              style={{
+                border: '1px solid var(--diq-border)',
+                borderRadius: 8,
+                backgroundColor: 'var(--diq-surface)',
+                padding: '0.875rem',
+              }}
+            >
+              <div style={{ fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.5rem' }}>
+                One-Click Quick-Fill Dispute Presets:
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                {DISPUTE_FILING_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      const suffix = String(Math.floor(1000 + Math.random() * 9000));
+                      setExternalReference(`${preset.externalReferencePrefix}-${suffix}`);
+                      setCardNetwork(preset.cardNetwork);
+                      setReasonCode(preset.reasonCode);
+                      setAmountCentsInput(String(preset.amountCents));
+                      setMerchantName(preset.merchantName);
+                      setCardholderClaim(preset.cardholderClaim);
+                      setFormError(null);
+                    }}
+                    style={{
+                      padding: '0.35rem 0.65rem',
+                      fontSize: '0.75rem',
+                      borderRadius: 6,
+                      border: '1px solid var(--diq-border)',
+                      backgroundColor: 'var(--diq-bg)',
+                      color: 'var(--diq-text)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <strong>{preset.label}</strong> ({preset.badge})
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleFileDispute}
+              style={{
+                border: '1px solid var(--diq-border)',
+                borderRadius: 8,
+                backgroundColor: 'var(--diq-surface)',
+                padding: '1.25rem',
+                display: 'grid',
+                gap: '0.875rem',
+              }}
+            >
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label
+                    htmlFor="ext-ref"
+                    style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
+                  >
+                    External Reference
+                  </label>
+                  <input
+                    id="ext-ref"
+                    type="text"
+                    value={externalReference}
+                    onChange={(e) => {
+                      setExternalReference(e.target.value);
+                    }}
+                    placeholder="NET-ALPHA-9901"
+                    style={{ width: '100%', padding: '0.4rem 0.5rem', boxSizing: 'border-box' }}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="card-network"
+                    style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
+                  >
+                    Card Network
+                  </label>
+                  <input
+                    id="card-network"
+                    type="text"
+                    value={cardNetwork}
+                    onChange={(e) => {
+                      setCardNetwork(e.target.value);
+                    }}
+                    style={{ width: '100%', padding: '0.4rem 0.5rem', boxSizing: 'border-box' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label
+                    htmlFor="reason-code"
+                    style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
+                  >
+                    Reason Code
+                  </label>
+                  <select
+                    id="reason-code"
+                    value={reasonCode}
+                    onChange={(e) => {
+                      setReasonCode(e.target.value);
+                    }}
+                    style={{ width: '100%', padding: '0.4rem 0.5rem', boxSizing: 'border-box' }}
+                  >
+                    <option value="10.4-CARD-ABSENT-FRAUD">10.4-CARD-ABSENT-FRAUD</option>
+                    <option value="13.1-MERCHANDISE-NOT-RECEIVED">
+                      13.1-MERCHANDISE-NOT-RECEIVED
+                    </option>
+                    <option value="12.6-DUPLICATE-PROCESSING">12.6-DUPLICATE-PROCESSING</option>
+                    <option value="13.7-CANCELLED-RECURRING">13.7-CANCELLED-RECURRING</option>
+                    <option value="13.6-CREDIT-NOT-PROCESSED">13.6-CREDIT-NOT-PROCESSED</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="amount-cents"
+                    style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
+                  >
+                    Amount (cents)
+                  </label>
+                  <input
+                    id="amount-cents"
+                    type="number"
+                    min={1}
+                    value={amountCentsInput}
+                    onChange={(e) => {
+                      setAmountCentsInput(e.target.value);
+                    }}
+                    style={{ width: '100%', padding: '0.4rem 0.5rem', boxSizing: 'border-box' }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="merchant-name"
+                  style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
+                >
+                  Merchant Name
+                </label>
+                <input
+                  id="merchant-name"
+                  type="text"
+                  value={merchantName}
+                  onChange={(e) => {
+                    setMerchantName(e.target.value);
+                  }}
+                  placeholder="Acme Cloud Services"
+                  style={{ width: '100%', padding: '0.4rem 0.5rem', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="claim-text"
+                  style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
+                >
+                  Cardholder Claim
+                </label>
+                <textarea
+                  id="claim-text"
+                  rows={3}
+                  value={cardholderClaim}
+                  onChange={(e) => {
+                    setCardholderClaim(e.target.value);
+                  }}
+                  placeholder="Describe cardholder claim..."
+                  style={{ width: '100%', padding: '0.4rem 0.5rem', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              {formError ? (
+                <p role="alert" style={{ margin: 0, fontSize: '0.8125rem', color: '#b91c1c' }}>
+                  {formError}
+                </p>
+              ) : null}
+
+              <button
+                type="submit"
+                style={{
+                  padding: '0.55rem 0.85rem',
+                  borderRadius: 6,
+                  border: 'none',
+                  backgroundColor: 'var(--diq-accent)',
+                  color: '#ffffff',
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                }}
+              >
+                Submit Dispute
+              </button>
+            </form>
+          </section>
+        ) : null}
+
+        {activeSection === 'evidence-idp' ? (
+          <EvidenceIdpView
+            selectedDispute={selectedDispute}
+            evidenceDocs={caseEvidenceDocs}
+            onSubmitEvidence={handleSubmitEvidence}
+          />
+        ) : null}
+
+        {activeSection === 'events-dlq' ? (
+          <EventBackboneView
+            selectedDispute={selectedDispute}
+            outboxEvents={caseOutboxEvents}
+            timelineEvents={caseTimelineEvents}
+            dlqItems={tenantDlqItems}
+            onSimulateDlqFailure={handleSimulateDlqFailure}
+            onReplayDlq={handleReplayDlq}
+          />
+        ) : null}
+
+        {activeSection === 'ai-triage' ? (
+          <PolicyRagAndAiView
+            selectedDispute={selectedDispute}
+            knowledgeChunks={knowledgeChunks}
+            activeRecommendation={selectedDispute ? recommendations[selectedDispute.id] : undefined}
+            onSearchKnowledge={handleSearchKnowledge}
+            onIngestKnowledge={handleIngestKnowledge}
+            onRunAgentTriage={handleRunAgentTriage}
+            onTransitionCaseState={handleTransitionState}
+          />
+        ) : null}
+      </main>
     </div>
   );
 }

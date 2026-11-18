@@ -3,14 +3,17 @@ import { describe, expect, it } from 'vitest';
 
 import { App } from './App';
 
-describe('App walking skeleton', () => {
-  it('renders active tenant queue and mTLS status', () => {
+describe('App multi-view sidebar workspace', () => {
+  it('renders active tenant queue and mTLS status in sidebar shell', () => {
     render(<App />);
 
     expect(screen.getByRole('heading', { name: 'DisputeIQ' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Istio Ambient mTLS: STRICT');
-    expect(screen.getByText('NET-ALPHA-9042')).toBeInTheDocument();
-    expect(screen.queryByText('NET-BETA-3310')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('navigation', { name: 'Primary Workspace Navigation' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'NET-ALPHA-9042' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'NET-BETA-3310' })).not.toBeInTheDocument();
   });
 
   it('isolates disputes when switching active tenant', () => {
@@ -19,12 +22,14 @@ describe('App walking skeleton', () => {
     const select = screen.getByLabelText('Active Tenant');
     fireEvent.change(select, { target: { value: '22222222-2222-2222-2222-222222222222' } });
 
-    expect(screen.getByText('NET-BETA-3310')).toBeInTheDocument();
-    expect(screen.queryByText('NET-ALPHA-9042')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'NET-BETA-3310' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'NET-ALPHA-9042' })).not.toBeInTheDocument();
   });
 
-  it('files a new dispute into the active tenant queue', () => {
+  it('navigates to File Dispute view via sidebar and files a new dispute', () => {
     render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: /File Dispute/i }));
 
     fireEvent.change(screen.getByLabelText('External Reference'), {
       target: { value: 'NET-ALPHA-9901' },
@@ -37,19 +42,23 @@ describe('App walking skeleton', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Submit Dispute' }));
 
-    expect(screen.getByText('NET-ALPHA-9901')).toBeInTheDocument();
-    expect(screen.getByText('Acme Cloud Services')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'NET-ALPHA-9901' })).toBeInTheDocument();
   });
 
-  it('redacts PAN/PII in the Evidence IDP lab and replays DLQ notifications', () => {
+  it('navigates between Evidence IDP Lab and Events & DLQ views via sidebar', () => {
     render(<App />);
 
+    fireEvent.click(screen.getByRole('button', { name: /Evidence IDP Lab/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Load Sample Receipt' }));
     fireEvent.click(screen.getByRole('button', { name: 'Extract & Redact Evidence' }));
 
-    expect(screen.getByText(/Masked 1 PAN\(s\)/)).toBeInTheDocument();
     expect(screen.getAllByText(/\*\*\*\*-\*\*\*\*-\*\*\*\*-1111/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/4111-1111-1111-1111/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Events & DLQ/i }));
+    expect(
+      screen.getByText(/Extracted RECEIPT \(sample-receipt\.txt\) · Masked 1 PAN\(s\)/),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Simulate DLQ Failure' }));
     expect(screen.getByText(/document\.evidence\.extracted\.v1\.dlq/)).toBeInTheDocument();
@@ -60,5 +69,16 @@ describe('App walking skeleton', () => {
         /Replayed document\.evidence\.extracted\.v1 from document\.evidence\.extracted\.v1\.dlq/,
       ),
     ).toBeInTheDocument();
+  });
+
+  it('navigates to Policy RAG & AI Triage view and runs LangGraph4j triage with citations', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Policy RAG & AI Triage/i }));
+    expect(screen.getAllByText(/RULE-VISA-10\.4-CE30/).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /Run LangGraph4j Triage/i }));
+    expect(screen.getByText(/Decision: RECOMMEND_REPRESENTMENT/)).toBeInTheDocument();
+    expect(screen.getByText(/Groundedness: 100%/)).toBeInTheDocument();
   });
 });

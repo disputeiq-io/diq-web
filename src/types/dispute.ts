@@ -12,6 +12,9 @@ export type DisputeState =
 export type DocumentType =
   'RECEIPT' | 'TRACKING' | 'TERMS_OF_SERVICE' | 'MERCHANT_REBUTTAL' | 'CARDHOLDER_STATEMENT';
 
+export type WorkspaceSection =
+  'queue' | 'file-dispute' | 'evidence-idp' | 'events-dlq' | 'ai-triage';
+
 export interface DisputeCase {
   readonly id: string;
   readonly tenantId: string;
@@ -35,6 +38,26 @@ export interface CreateDisputeRequest {
   readonly currency: string;
   readonly merchantName: string;
   readonly cardholderClaim: string;
+}
+
+export interface DisputePreset {
+  readonly id: string;
+  readonly label: string;
+  readonly badge: string;
+  readonly externalReferencePrefix: string;
+  readonly cardNetwork: string;
+  readonly reasonCode: string;
+  readonly amountCents: number;
+  readonly merchantName: string;
+  readonly cardholderClaim: string;
+}
+
+export interface EvidencePreset {
+  readonly id: string;
+  readonly label: string;
+  readonly documentType: DocumentType;
+  readonly fileName: string;
+  readonly rawText: string;
 }
 
 export interface TenantSession {
@@ -92,4 +115,49 @@ export interface DeadLetterMessage {
   readonly failedAt: string;
   readonly replayCount: number;
   readonly lastReplayedAt: string | null;
+}
+
+export interface KnowledgeChunkItem {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly ruleCode: string;
+  readonly title: string;
+  readonly network: string;
+  readonly reasonCode: string;
+  readonly sourceType: string;
+  readonly headingPath: string;
+  readonly content: string;
+  readonly rrfScore?: number;
+  readonly cosineScore?: number;
+  readonly lexicalScore?: number;
+}
+
+export interface AgentStepTrace {
+  readonly node: string;
+  readonly status: 'COMPLETED' | 'FLAGGED';
+  readonly summary: string;
+  readonly durationMs: number;
+}
+
+export interface AgentCitation {
+  readonly ruleCode: string;
+  readonly title: string;
+  readonly snippet: string;
+}
+
+export interface AgentTriageResult {
+  readonly recommendationId: string;
+  readonly tenantId: string;
+  readonly caseId: string;
+  readonly reasonCode: string;
+  readonly decision: 'RECOMMEND_REPRESENTMENT' | 'REQUEST_MORE_EVIDENCE' | 'ACCEPT_LIABILITY';
+  readonly confidenceScore: number;
+  readonly groundednessScore: number;
+  readonly citationPrecision: number;
+  readonly promptVersion: string;
+  readonly evidenceGaps: readonly string[];
+  readonly representmentDraft: string;
+  readonly citations: readonly AgentCitation[];
+  readonly stepTraces: readonly AgentStepTrace[];
+  readonly createdAt: string;
 }
