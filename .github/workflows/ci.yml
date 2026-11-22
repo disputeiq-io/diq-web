@@ -6,4 +6,4 @@ on:
 
 jobs:
   pipeline:
-    uses: disputeiq-platform/.github/.github/workflows/web-app.yml@main
+    uses: disputeiq-io/.github/.github/workflows/web-app.yml@main
