@@ -1,5 +1,6 @@
-import { type SyntheticEvent, useEffect, useMemo, useState } from 'react';
+import { type SyntheticEvent, useEffect, useMemo, useRef, useState } from 'react';
 
+import { CaseLifecycleStepper } from './components/CaseLifecycleStepper';
 import { EventBackboneView } from './components/EventBackboneView';
 import { EvidenceIdpView, type EvidenceSubmission } from './components/EvidenceIdpView';
 import { type PolicyIngestInput, PolicyRagAndAiView } from './components/PolicyRagAndAiView';
@@ -17,6 +18,8 @@ import {
 } from './data/seedDisputes';
 import type {
   AgentTriageResult,
+  AnalystFeedbackAction,
+  AnalystFeedbackRecord,
   CaseOutboxEvent,
   DeadLetterMessage,
   DisputeCase,
@@ -27,6 +30,11 @@ import type {
   TimelineEvent,
   WorkspaceSection,
 } from './types/dispute';
+import {
+  ALLOWED_TRANSITIONS,
+  canTransition,
+  getPathToAwaitingReview,
+} from './utils/disputeStateMachine';
 import { extractAndRedactLocally } from './utils/localRedactor';
 
 interface StatusMeta {
@@ -86,6 +94,57 @@ interface IngestionPayload {
 
 interface KnowledgeListPayload {
   readonly items?: readonly KnowledgeChunkItem[];
+}
+
+interface RecommendationListPayload {
+  readonly items?: readonly AgentTriageResult[];
+}
+
+interface ProblemDetailPayload {
+  readonly title?: string;
+  readonly detail?: string;
+  readonly status?: number;
+}
+
+type ServerPatchResult =
+  | { readonly kind: 'persisted'; readonly dispute: DisputeCase }
+  | { readonly kind: 'offline' }
+  | { readonly kind: 'error'; readonly message: string };
+
+async function patchStateOnServer(
+  caseId: string,
+  targetState: DisputeState,
+  token: string,
+): Promise<ServerPatchResult> {
+  try {
+    const res = await fetch(`/api/v1/disputes/${caseId}/state`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ targetState }),
+    });
+    if (res.ok) {
+      const persisted = (await res.json()) as DisputeCase;
+      return { kind: 'persisted', dispute: persisted };
+    }
+    let problem: ProblemDetailPayload = {};
+    try {
+      problem = (await res.json()) as ProblemDetailPayload;
+    } catch {
+      problem = {};
+    }
+    const title = problem.title ?? 'State Transition Rejected';
+    const detail =
+      problem.detail ?? `Gateway returned HTTP ${String(res.status)} for target ${targetState}.`;
+    return {
+      kind: 'error',
+      message: `${title} (${String(res.status)}): ${detail}`,
+    };
+  } catch {
+    return { kind: 'offline' };
+  }
 }
 
 function formatCurrency(amountCents: number, currency: string): string {
@@ -208,7 +267,16 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     useState<readonly KnowledgeChunkItem[]>(SEED_KNOWLEDGE_CHUNKS);
   const [recommendations, setRecommendations] =
     useState<Readonly<Record<string, AgentTriageResult>>>(SEED_AI_RECOMMENDATIONS);
+  const [analystFeedbackByCase, setAnalystFeedbackByCase] = useState<
+    Readonly<Record<string, AnalystFeedbackRecord>>
+  >({});
   const [backendMode, setBackendMode] = useState<'local-seed' | 'gateway-live'>('local-seed');
+  const [transitionError, setTransitionError] = useState<string | null>(null);
+  const [transitionNotice, setTransitionNotice] = useState<string | null>(null);
+  const [isAdvancingCase, setIsAdvancingCase] = useState(false);
+
+  const disputesRef = useRef(disputes);
+  disputesRef.current = disputes;
 
   const [externalReference, setExternalReference] = useState('');
   const [cardNetwork, setCardNetwork] = useState('CARDNET_SYNTH');
@@ -305,8 +373,9 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       fetch(`/api/v1/documents?caseId=${selectedDispute.id}`, { headers }),
       fetch(`/api/v1/notifications/timeline?caseId=${selectedDispute.id}`, { headers }),
       fetch('/api/v1/notifications/dlq', { headers }),
+      fetch(`/api/v1/agent/recommendations?caseId=${selectedDispute.id}`, { headers }),
     ])
-      .then(async ([evRes, docRes, tlRes, dlqRes]) => {
+      .then(async ([evRes, docRes, tlRes, dlqRes, recRes]) => {
         if (cancelled) {
           return;
         }
@@ -348,6 +417,13 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
               ...loaded,
               ...prev.filter((item) => item.tenantId !== activeSession.tenantId),
             ]);
+          }
+        }
+        if (recRes.ok) {
+          const recData = (await recRes.json()) as RecommendationListPayload;
+          const latestRec = recData.items?.[0];
+          if (latestRec !== undefined) {
+            setRecommendations((prev) => ({ ...prev, [selectedDispute.id]: latestRec }));
           }
         }
       })
@@ -453,8 +529,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     }
   }
 
-  function handleTransitionState(caseId: string, targetState: DisputeState) {
-    const nowIso = new Date().toISOString();
+  function recordLocalTransition(caseId: string, targetState: DisputeState, nowIso: string) {
     setDisputes((prev) => prev.map((d) => (d.id === caseId ? { ...d, state: targetState } : d)));
     setOutboxEvents((prev) => [
       {
@@ -482,22 +557,125 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       },
       ...prev,
     ]);
+  }
 
-    if (import.meta.env.MODE !== 'test') {
-      const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
-      if (token) {
-        void fetch(`/api/v1/disputes/${caseId}/state`, {
-          method: 'PATCH',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ targetState }),
-        }).catch(() => {
-          // Keep optimistic transition offline.
-        });
-      }
+  async function syncSingleTransition(previousCase: DisputeCase, targetState: DisputeState) {
+    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    if (!token) {
+      return;
     }
+    const result = await patchStateOnServer(previousCase.id, targetState, token);
+    if (result.kind === 'error') {
+      setDisputes((prev) => prev.map((d) => (d.id === previousCase.id ? previousCase : d)));
+      setTransitionNotice(null);
+      setTransitionError(result.message);
+      return;
+    }
+    if (result.kind === 'persisted') {
+      setBackendMode('gateway-live');
+      setDisputes((prev) => prev.map((d) => (d.id === previousCase.id ? result.dispute : d)));
+      setTransitionNotice(
+        `Case ${result.dispute.externalReference} transitioned to ${result.dispute.state}.`,
+      );
+      return;
+    }
+    setTransitionNotice(
+      `Case ${previousCase.externalReference} transitioned to ${targetState} (local mode).`,
+    );
+  }
+
+  function handleTransitionState(caseId: string, targetState: DisputeState) {
+    setTransitionError(null);
+    setTransitionNotice(null);
+
+    const current = disputesRef.current.find((d) => d.id === caseId);
+    if (!current) {
+      return;
+    }
+
+    if (!canTransition(current.state, targetState)) {
+      const allowed = ALLOWED_TRANSITIONS[current.state].join(', ') || 'none (terminal state)';
+      setTransitionError(
+        `Invalid transition from ${current.state} to ${targetState}. Allowed next states: ${allowed}.`,
+      );
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    recordLocalTransition(caseId, targetState, nowIso);
+
+    if (import.meta.env.MODE === 'test') {
+      setTransitionNotice(`Case ${current.externalReference} transitioned to ${targetState}.`);
+      return;
+    }
+
+    void syncSingleTransition(current, targetState);
+  }
+
+  async function advanceLiveCaseToAwaitingReview(caseId: string) {
+    const current = disputesRef.current.find((d) => d.id === caseId);
+    if (!current) {
+      return;
+    }
+    const steps = getPathToAwaitingReview(current.state);
+    if (steps.length === 0) {
+      return;
+    }
+
+    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    if (!token) {
+      for (const step of steps) {
+        recordLocalTransition(caseId, step, new Date().toISOString());
+      }
+      return;
+    }
+
+    setIsAdvancingCase(true);
+    try {
+      for (const step of steps) {
+        const result = await patchStateOnServer(caseId, step, token);
+        const nowIso = new Date().toISOString();
+        if (result.kind === 'error') {
+          setTransitionNotice(null);
+          setTransitionError(result.message);
+          return;
+        }
+        if (result.kind === 'persisted') {
+          setBackendMode('gateway-live');
+          recordLocalTransition(caseId, result.dispute.state, nowIso);
+          setDisputes((prev) => prev.map((d) => (d.id === caseId ? result.dispute : d)));
+        } else {
+          recordLocalTransition(caseId, step, nowIso);
+        }
+      }
+      setTransitionNotice(`Case ${current.externalReference} advanced cleanly to AWAITING_REVIEW.`);
+    } finally {
+      setIsAdvancingCase(false);
+    }
+  }
+
+  function handleAdvanceToAwaitingReview(caseId: string) {
+    setTransitionError(null);
+    setTransitionNotice(null);
+
+    const current = disputesRef.current.find((d) => d.id === caseId);
+    if (!current) {
+      return;
+    }
+    const steps = getPathToAwaitingReview(current.state);
+    if (steps.length === 0) {
+      return;
+    }
+
+    if (import.meta.env.MODE === 'test') {
+      for (const step of steps) {
+        recordLocalTransition(caseId, step, new Date().toISOString());
+      }
+      setTransitionNotice(`Case ${current.externalReference} advanced cleanly to AWAITING_REVIEW.`);
+      return;
+    }
+
+    void advanceLiveCaseToAwaitingReview(caseId);
   }
 
   function handleSubmitEvidence(submission: EvidenceSubmission) {
@@ -805,7 +983,44 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     }
   }
 
+  async function executeLiveTriageAndAdvance(
+    dispute: DisputeCase,
+    caseDocs: readonly EvidenceDocument[],
+    token: string,
+  ) {
+    try {
+      const res = await fetch('/api/v1/agent/triage', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          caseId: dispute.id,
+          externalReference: dispute.externalReference,
+          reasonCode: dispute.reasonCode,
+          amountCents: dispute.amountCents,
+          currency: dispute.currency,
+          merchantName: dispute.merchantName,
+          cardholderClaim: dispute.cardholderClaim,
+          evidenceCount: caseDocs.length,
+          evidenceSummaries: caseDocs.map((d) => d.redactedText),
+        }),
+      });
+      if (res.ok) {
+        const liveRec = (await res.json()) as AgentTriageResult;
+        setBackendMode('gateway-live');
+        setRecommendations((prev) => ({ ...prev, [dispute.id]: liveRec }));
+      }
+    } catch {
+      // Keep local deterministic triage recommendation when gateway is offline.
+    }
+
+    await advanceLiveCaseToAwaitingReview(dispute.id);
+  }
+
   function handleRunAgentTriage(dispute: DisputeCase) {
+    setTransitionError(null);
     const caseDocs = evidenceDocs.filter(
       (d) => d.tenantId === activeSession.tenantId && d.caseId === dispute.id,
     );
@@ -825,40 +1040,95 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       ...prev,
     ]);
 
+    if (import.meta.env.MODE === 'test') {
+      const steps = getPathToAwaitingReview(dispute.state);
+      for (const step of steps) {
+        recordLocalTransition(dispute.id, step, new Date().toISOString());
+      }
+      return;
+    }
+
+    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    if (token) {
+      void executeLiveTriageAndAdvance(dispute, caseDocs, token);
+    }
+  }
+
+  function handleSubmitHumanDecision(
+    caseId: string,
+    recommendationId: string,
+    targetState: 'RESPONDED' | 'ACCEPTED_LIABILITY',
+    originalDraft: string,
+    finalDraft: string,
+  ) {
+    const trimmedOrig = originalDraft.trim();
+    const trimmedFinal = finalDraft.trim();
+    const wasEdited = trimmedFinal !== trimmedOrig;
+    const charDelta = trimmedFinal.length - trimmedOrig.length;
+    const action: AnalystFeedbackAction =
+      targetState === 'ACCEPTED_LIABILITY'
+        ? 'REJECTED_LIABILITY_ACCEPTED'
+        : wasEdited
+          ? 'EDITED_BY_ANALYST'
+          : 'ACCEPTED_AS_IS';
+    const submittedAt = new Date().toISOString();
+
+    const record: AnalystFeedbackRecord = {
+      caseId,
+      recommendationId,
+      action,
+      targetState,
+      originalDraft: trimmedOrig,
+      finalDraft: trimmedFinal,
+      wasEdited,
+      charDelta,
+      submittedAt,
+    };
+
+    setAnalystFeedbackByCase((prev) => ({ ...prev, [caseId]: record }));
+    setTimelineEvents((prev) => [
+      {
+        eventId: crypto.randomUUID(),
+        tenantId: activeSession.tenantId,
+        caseId,
+        topic: 'ai.recommendation.reviewed.v1',
+        summary: `Analyst Review [${action}] -> ${targetState}${wasEdited ? ` (Edited ${charDelta >= 0 ? `+${String(charDelta)}` : String(charDelta)} chars)` : ''}`,
+        payloadJson: JSON.stringify({
+          recommendationId,
+          action,
+          targetState,
+          wasEdited,
+          charDelta,
+        }),
+        occurredAt: submittedAt,
+        ingestedAt: submittedAt,
+      },
+      ...prev,
+    ]);
+
     if (import.meta.env.MODE !== 'test') {
       const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
       if (token) {
-        void fetch('/api/v1/agent/triage', {
+        void fetch('/api/v1/notifications/events', {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            caseId: dispute.id,
-            externalReference: dispute.externalReference,
-            reasonCode: dispute.reasonCode,
-            amountCents: dispute.amountCents,
-            currency: dispute.currency,
-            merchantName: dispute.merchantName,
-            cardholderClaim: dispute.cardholderClaim,
-            evidenceCount: caseDocs.length,
-            evidenceSummaries: caseDocs.map((d) => d.redactedText),
+            eventId: `review-${recommendationId}-${targetState}`,
+            caseId,
+            topic: 'ai.recommendation.reviewed.v1',
+            summary: `Analyst Review [${action}] -> ${targetState}`,
+            payloadJson: JSON.stringify({ recommendationId, action, wasEdited, charDelta }),
           }),
-        })
-          .then(async (res) => {
-            if (!res.ok) {
-              return;
-            }
-            const liveRec = (await res.json()) as AgentTriageResult;
-            setBackendMode('gateway-live');
-            setRecommendations((prev) => ({ ...prev, [dispute.id]: liveRec }));
-          })
-          .catch(() => {
-            // Keep local deterministic triage recommendation.
-          });
+        }).catch(() => {
+          // Best-effort audit telemetry when offline.
+        });
       }
     }
+
+    handleTransitionState(caseId, targetState);
   }
 
   const caseEvidenceDocs = evidenceDocs.filter(
@@ -896,6 +1166,91 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       />
 
       <main style={{ flex: 1, padding: '1.5rem 2rem', maxWidth: 1200, minWidth: 0 }}>
+        {transitionError !== null ? (
+          <div
+            role="alert"
+            style={{
+              border: '1px solid #b91c1c',
+              borderRadius: 8,
+              backgroundColor: 'rgba(185, 28, 28, 0.08)',
+              color: '#991b1b',
+              padding: '0.65rem 0.9rem',
+              marginBottom: '1rem',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '0.75rem',
+              fontSize: '0.8125rem',
+            }}
+          >
+            <span>{transitionError}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setTransitionError(null);
+              }}
+              style={{
+                border: '1px solid #b91c1c',
+                borderRadius: 4,
+                backgroundColor: 'transparent',
+                color: '#991b1b',
+                padding: '0.2rem 0.5rem',
+                fontSize: '0.75rem',
+                cursor: 'pointer',
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        ) : null}
+
+        {transitionNotice !== null ? (
+          <div
+            aria-live="polite"
+            style={{
+              border: '1px solid #15803d',
+              borderRadius: 8,
+              backgroundColor: 'rgba(21, 128, 61, 0.08)',
+              color: '#166534',
+              padding: '0.55rem 0.9rem',
+              marginBottom: '1rem',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '0.75rem',
+              fontSize: '0.8125rem',
+            }}
+          >
+            <span>{transitionNotice}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setTransitionNotice(null);
+              }}
+              style={{
+                border: '1px solid #15803d',
+                borderRadius: 4,
+                backgroundColor: 'transparent',
+                color: '#166534',
+                padding: '0.2rem 0.5rem',
+                fontSize: '0.75rem',
+                cursor: 'pointer',
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        ) : null}
+
+        {selectedDispute !== undefined && activeSection !== 'file-dispute' ? (
+          <CaseLifecycleStepper
+            dispute={selectedDispute}
+            isAdvancing={isAdvancingCase}
+            onAdvanceToAwaitingReview={handleAdvanceToAwaitingReview}
+            onTransitionState={handleTransitionState}
+          />
+        ) : null}
+
         {activeSection === 'queue' ? (
           <section aria-labelledby="queue-heading" style={{ display: 'grid', gap: '1rem' }}>
             <div
@@ -1506,10 +1861,15 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
             selectedDispute={selectedDispute}
             knowledgeChunks={knowledgeChunks}
             activeRecommendation={selectedDispute ? recommendations[selectedDispute.id] : undefined}
+            isAdvancingCase={isAdvancingCase}
+            analystFeedback={
+              selectedDispute ? analystFeedbackByCase[selectedDispute.id] : undefined
+            }
             onSearchKnowledge={handleSearchKnowledge}
             onIngestKnowledge={handleIngestKnowledge}
             onRunAgentTriage={handleRunAgentTriage}
-            onTransitionCaseState={handleTransitionState}
+            onAdvanceToAwaitingReview={handleAdvanceToAwaitingReview}
+            onSubmitHumanDecision={handleSubmitHumanDecision}
           />
         ) : null}
       </main>

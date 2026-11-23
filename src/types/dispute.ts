@@ -161,3 +161,18 @@ export interface AgentTriageResult {
   readonly stepTraces: readonly AgentStepTrace[];
   readonly createdAt: string;
 }
+
+export type AnalystFeedbackAction =
+  'ACCEPTED_AS_IS' | 'EDITED_BY_ANALYST' | 'REJECTED_LIABILITY_ACCEPTED';
+
+export interface AnalystFeedbackRecord {
+  readonly caseId: string;
+  readonly recommendationId: string;
+  readonly action: AnalystFeedbackAction;
+  readonly targetState: 'RESPONDED' | 'ACCEPTED_LIABILITY';
+  readonly originalDraft: string;
+  readonly finalDraft: string;
+  readonly wasEdited: boolean;
+  readonly charDelta: number;
+  readonly submittedAt: string;
+}

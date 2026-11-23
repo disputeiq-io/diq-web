@@ -81,4 +81,51 @@ describe('App multi-view sidebar workspace', () => {
     expect(screen.getByText(/Decision: RECOMMEND_REPRESENTMENT/)).toBeInTheDocument();
     expect(screen.getByText(/Groundedness: 100%/)).toBeInTheDocument();
   });
+
+  it('guards premature approval on pre-review cases and supports 1-click advance to AWAITING_REVIEW', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'NET-ALPHA-9045' }));
+    expect(screen.getByText(/Current State: FILED/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Policy RAG & AI Triage/i }));
+    expect(screen.getByRole('button', { name: 'Advance to Awaiting Review' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Advance to Awaiting Review' }));
+    expect(screen.getByText(/Current State: AWAITING_REVIEW/)).toBeInTheDocument();
+  });
+
+  it('auto-advances EVIDENCE_COLLECTION case on triage, captures edited draft diff, and submits RESPONDED', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'NET-ALPHA-9043' }));
+    expect(screen.getByText(/Current State: EVIDENCE_COLLECTION/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Policy RAG & AI Triage/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Run LangGraph4j Triage/i }));
+
+    expect(screen.getByText(/Current State: AWAITING_REVIEW/)).toBeInTheDocument();
+    const approveBtn = screen.getByRole('button', { name: 'Approve & Submit Representment' });
+    expect(approveBtn).not.toBeDisabled();
+
+    const draftEditor = screen.getByLabelText(
+      /Grounded Representment Package \(Editable Before Approval\)/i,
+    );
+    fireEvent.change(draftEditor, {
+      target: {
+        value:
+          'Edited Representment Package citing [RULE-VISA-13.1] with carrier signed POD TRK-UPS-77319044.',
+      },
+    });
+    expect(screen.getByText('Edited by Analyst (Diff Captured)')).toBeInTheDocument();
+
+    fireEvent.click(approveBtn);
+    expect(screen.getByText(/Current State: RESPONDED/)).toBeInTheDocument();
+    expect(screen.getByText(/EDITED_BY_ANALYST/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Events & DLQ/i }));
+    expect(
+      screen.getByText(/Analyst Review \[EDITED_BY_ANALYST\] -> RESPONDED/),
+    ).toBeInTheDocument();
+  });
 });

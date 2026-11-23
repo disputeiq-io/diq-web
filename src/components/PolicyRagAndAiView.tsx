@@ -1,11 +1,12 @@
-import { type SyntheticEvent, useState } from 'react';
+import { type SyntheticEvent, useEffect, useState } from 'react';
 
 import type {
   AgentTriageResult,
+  AnalystFeedbackRecord,
   DisputeCase,
-  DisputeState,
   KnowledgeChunkItem,
 } from '../types/dispute';
+import { isPostReviewState, isPreReviewState } from '../utils/disputeStateMachine';
 
 export interface PolicyIngestInput {
   readonly ruleCode: string;
@@ -18,10 +19,19 @@ export interface PolicyRagAndAiViewProps {
   readonly selectedDispute: DisputeCase | undefined;
   readonly knowledgeChunks: readonly KnowledgeChunkItem[];
   readonly activeRecommendation: AgentTriageResult | undefined;
+  readonly isAdvancingCase: boolean;
+  readonly analystFeedback: AnalystFeedbackRecord | undefined;
   readonly onSearchKnowledge: (query: string, reasonCode: string) => void;
   readonly onIngestKnowledge: (input: PolicyIngestInput) => void;
   readonly onRunAgentTriage: (dispute: DisputeCase) => void;
-  readonly onTransitionCaseState: (caseId: string, targetState: DisputeState) => void;
+  readonly onAdvanceToAwaitingReview: (caseId: string) => void;
+  readonly onSubmitHumanDecision: (
+    caseId: string,
+    recommendationId: string,
+    targetState: 'RESPONDED' | 'ACCEPTED_LIABILITY',
+    originalDraft: string,
+    finalDraft: string,
+  ) => void;
 }
 
 const SAMPLE_QUERIES: readonly {
@@ -56,10 +66,13 @@ export function PolicyRagAndAiView({
   selectedDispute,
   knowledgeChunks,
   activeRecommendation,
+  isAdvancingCase,
+  analystFeedback,
   onSearchKnowledge,
   onIngestKnowledge,
   onRunAgentTriage,
-  onTransitionCaseState,
+  onAdvanceToAwaitingReview,
+  onSubmitHumanDecision,
 }: PolicyRagAndAiViewProps) {
   const [searchQuery, setSearchQuery] = useState(
     'Compelling Evidence 3.0 prior undisputed device fingerprint IP match',
@@ -71,6 +84,11 @@ export function PolicyRagAndAiView({
   const [newContent, setNewContent] = useState(
     'For enterprise cloud renewals over $250, always attach OAuth2 audit logs, SSO SAML assertion timestamps, and 90-day API key invocation history alongside CE 3.0 device fingerprints.',
   );
+  const [editedDraft, setEditedDraft] = useState(activeRecommendation?.representmentDraft ?? '');
+
+  useEffect(() => {
+    setEditedDraft(activeRecommendation?.representmentDraft ?? '');
+  }, [activeRecommendation?.recommendationId, activeRecommendation?.representmentDraft]);
 
   function handleSearchSubmit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -89,6 +107,14 @@ export function PolicyRagAndAiView({
       content: newContent.trim(),
     });
   }
+
+  const originalDraft = activeRecommendation?.representmentDraft ?? '';
+  const isDraftEdited =
+    activeRecommendation !== undefined && editedDraft.trim() !== originalDraft.trim();
+  const isPreReview = selectedDispute !== undefined && isPreReviewState(selectedDispute.state);
+  const isPostReview = selectedDispute !== undefined && isPostReviewState(selectedDispute.state);
+  const canSubmitReview = selectedDispute?.state === 'AWAITING_REVIEW';
+  const charDelta = editedDraft.trim().length - originalDraft.trim().length;
 
   return (
     <section aria-labelledby="rag-ai-heading" style={{ display: 'grid', gap: '1.25rem' }}>
@@ -442,14 +468,91 @@ export function PolicyRagAndAiView({
                   borderRadius: 6,
                   backgroundColor: 'var(--diq-bg)',
                   padding: '0.75rem',
+                  display: 'grid',
+                  gap: '0.5rem',
                   fontSize: '0.8125rem',
-                  lineHeight: 1.5,
                 }}
               >
-                <div style={{ fontWeight: 600, marginBottom: 4 }}>
-                  Grounded Representment Package (Human-in-the-Loop Approval Required):
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                  }}
+                >
+                  <label htmlFor="representment-draft-editor" style={{ fontWeight: 600 }}>
+                    Grounded Representment Package (Editable Before Approval)
+                  </label>
+                  <span
+                    style={{
+                      fontSize: '0.75rem',
+                      padding: '0.15rem 0.45rem',
+                      borderRadius: 999,
+                      border: isDraftEdited ? '1px solid #d97706' : '1px solid var(--diq-border)',
+                      color: isDraftEdited ? '#b45309' : 'var(--diq-muted)',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {isDraftEdited ? 'Edited by Analyst (Diff Captured)' : 'Unmodified AI Draft'}
+                  </span>
                 </div>
-                <p style={{ margin: 0 }}>{activeRecommendation.representmentDraft}</p>
+
+                <textarea
+                  id="representment-draft-editor"
+                  rows={5}
+                  value={editedDraft}
+                  readOnly={isPostReview}
+                  onChange={(e) => {
+                    setEditedDraft(e.target.value);
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem',
+                    boxSizing: 'border-box',
+                    fontFamily: 'inherit',
+                    fontSize: '0.8125rem',
+                    lineHeight: 1.5,
+                  }}
+                />
+
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    fontSize: '0.75rem',
+                    color: 'var(--diq-muted)',
+                  }}
+                >
+                  <span>
+                    AI Draft: {originalDraft.trim().length} chars · Final:{' '}
+                    {editedDraft.trim().length} chars (
+                    {charDelta >= 0 ? `+${String(charDelta)}` : String(charDelta)} delta)
+                  </span>
+                  {isDraftEdited && !isPostReview ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditedDraft(originalDraft);
+                      }}
+                      style={{
+                        padding: '0.2rem 0.5rem',
+                        fontSize: '0.75rem',
+                        borderRadius: 4,
+                        border: '1px solid var(--diq-border)',
+                        backgroundColor: 'var(--diq-surface)',
+                        color: 'var(--diq-text)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Reset to AI Draft
+                    </button>
+                  ) : null}
+                </div>
               </div>
 
               <div>
@@ -479,42 +582,140 @@ export function PolicyRagAndAiView({
               </div>
 
               {selectedDispute ? (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onTransitionCaseState(selectedDispute.id, 'RESPONDED');
-                    }}
-                    style={{
-                      padding: '0.45rem 0.75rem',
-                      borderRadius: 6,
-                      border: 'none',
-                      backgroundColor: 'var(--diq-accent)',
-                      color: '#ffffff',
-                      fontSize: '0.8125rem',
-                      fontWeight: 500,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Approve &amp; Submit Representment
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onTransitionCaseState(selectedDispute.id, 'ACCEPTED_LIABILITY');
-                    }}
-                    style={{
-                      padding: '0.45rem 0.75rem',
-                      borderRadius: 6,
-                      border: '1px solid var(--diq-border)',
-                      backgroundColor: 'var(--diq-bg)',
-                      color: 'var(--diq-text)',
-                      fontSize: '0.8125rem',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Accept Liability
-                  </button>
+                <div style={{ display: 'grid', gap: '0.625rem' }}>
+                  {isPreReview ? (
+                    <div
+                      style={{
+                        border: '1px solid #d97706',
+                        borderRadius: 6,
+                        backgroundColor: 'rgba(217, 119, 6, 0.08)',
+                        padding: '0.625rem 0.75rem',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '0.5rem',
+                        fontSize: '0.78125rem',
+                      }}
+                    >
+                      <span>
+                        Case is currently in <strong>{selectedDispute.state}</strong>. It must reach{' '}
+                        <code>AWAITING_REVIEW</code> before human approval or liability acceptance.
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isAdvancingCase}
+                        onClick={() => {
+                          onAdvanceToAwaitingReview(selectedDispute.id);
+                        }}
+                        style={{
+                          padding: '0.35rem 0.65rem',
+                          borderRadius: 6,
+                          border: 'none',
+                          backgroundColor: '#b45309',
+                          color: '#ffffff',
+                          fontSize: '0.75rem',
+                          fontWeight: 600,
+                          cursor: isAdvancingCase ? 'wait' : 'pointer',
+                        }}
+                      >
+                        {isAdvancingCase ? 'Advancing...' : 'Advance Case to Awaiting Review'}
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {isPostReview ? (
+                    <div
+                      style={{
+                        border: '1px solid #15803d',
+                        borderRadius: 6,
+                        backgroundColor: 'rgba(21, 128, 61, 0.08)',
+                        padding: '0.55rem 0.75rem',
+                        fontSize: '0.8125rem',
+                        fontWeight: 600,
+                      }}
+                    >
+                      Human Review Complete — Case State: {selectedDispute.state}
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                      <button
+                        type="button"
+                        disabled={!canSubmitReview || editedDraft.trim().length === 0}
+                        onClick={() => {
+                          onSubmitHumanDecision(
+                            selectedDispute.id,
+                            activeRecommendation.recommendationId,
+                            'RESPONDED',
+                            activeRecommendation.representmentDraft,
+                            editedDraft,
+                          );
+                        }}
+                        style={{
+                          padding: '0.45rem 0.75rem',
+                          borderRadius: 6,
+                          border: 'none',
+                          backgroundColor: canSubmitReview ? 'var(--diq-accent)' : '#94a3b8',
+                          color: '#ffffff',
+                          fontSize: '0.8125rem',
+                          fontWeight: 500,
+                          cursor:
+                            canSubmitReview && editedDraft.trim().length > 0
+                              ? 'pointer'
+                              : 'not-allowed',
+                          opacity: canSubmitReview && editedDraft.trim().length > 0 ? 1 : 0.7,
+                        }}
+                      >
+                        Approve &amp; Submit Representment
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canSubmitReview}
+                        onClick={() => {
+                          onSubmitHumanDecision(
+                            selectedDispute.id,
+                            activeRecommendation.recommendationId,
+                            'ACCEPTED_LIABILITY',
+                            activeRecommendation.representmentDraft,
+                            editedDraft,
+                          );
+                        }}
+                        style={{
+                          padding: '0.45rem 0.75rem',
+                          borderRadius: 6,
+                          border: '1px solid var(--diq-border)',
+                          backgroundColor: 'var(--diq-bg)',
+                          color: 'var(--diq-text)',
+                          fontSize: '0.8125rem',
+                          cursor: canSubmitReview ? 'pointer' : 'not-allowed',
+                          opacity: canSubmitReview ? 1 : 0.6,
+                        }}
+                      >
+                        Accept Liability
+                      </button>
+                    </div>
+                  )}
+
+                  {analystFeedback ? (
+                    <div
+                      style={{
+                        border: '1px solid var(--diq-border)',
+                        borderRadius: 6,
+                        padding: '0.625rem 0.75rem',
+                        backgroundColor: 'var(--diq-bg)',
+                        fontSize: '0.78125rem',
+                      }}
+                    >
+                      <strong>Analyst Decision &amp; Feedback Audit:</strong>{' '}
+                      <code>{analystFeedback.action}</code> →{' '}
+                      <code>{analystFeedback.targetState}</code> · Draft Edited:{' '}
+                      {analystFeedback.wasEdited ? 'Yes' : 'No'} (
+                      {analystFeedback.charDelta >= 0
+                        ? `+${String(analystFeedback.charDelta)}`
+                        : String(analystFeedback.charDelta)}{' '}
+                      chars)
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </>
