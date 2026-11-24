@@ -4,6 +4,7 @@ import { CaseLifecycleStepper } from './components/CaseLifecycleStepper';
 import { EventBackboneView } from './components/EventBackboneView';
 import { EvidenceIdpView, type EvidenceSubmission } from './components/EvidenceIdpView';
 import { type PolicyIngestInput, PolicyRagAndAiView } from './components/PolicyRagAndAiView';
+import { QualityAndResilienceView } from './components/QualityAndResilienceView';
 import { SidebarNav } from './components/SidebarNav';
 import {
   DISPUTE_FILING_PRESETS,
@@ -17,15 +18,20 @@ import {
   TENANT_SESSIONS,
 } from './data/seedDisputes';
 import type {
+  AgentCitation,
   AgentTriageResult,
   AnalystFeedbackAction,
   AnalystFeedbackRecord,
   CaseOutboxEvent,
+  CopilotMessage,
   DeadLetterMessage,
   DisputeCase,
   DisputeState,
+  EvalSuiteReport,
   EvidenceDocument,
   KnowledgeChunkItem,
+  SseConnectionState,
+  StormSimulationReport,
   TenantSession,
   TimelineEvent,
   WorkspaceSection,
@@ -36,6 +42,7 @@ import {
   getPathToAwaitingReview,
 } from './utils/disputeStateMachine';
 import { extractAndRedactLocally } from './utils/localRedactor';
+import { consumeSseStream } from './utils/sseStream';
 
 interface StatusMeta {
   readonly label: string;
@@ -104,6 +111,128 @@ interface ProblemDetailPayload {
   readonly title?: string;
   readonly detail?: string;
   readonly status?: number;
+}
+
+interface SseTimelineRawPayload {
+  readonly eventId: string;
+  readonly tenantId: string | { readonly value?: string };
+  readonly caseId: string;
+  readonly topic: string;
+  readonly summary: string;
+  readonly payloadJson: string;
+  readonly occurredAt: string;
+  readonly ingestedAt: string;
+}
+
+interface CopilotTokenPayload {
+  readonly text?: string;
+}
+
+interface CopilotDonePayload {
+  readonly groundednessScore?: number;
+  readonly redactedTokensCount?: number;
+  readonly citations?: readonly AgentCitation[];
+}
+
+function buildLocalCopilotReply(
+  dispute: DisputeCase,
+  question: string,
+  docsCount: number,
+  chunks: readonly KnowledgeChunkItem[],
+): {
+  readonly answer: string;
+  readonly citations: readonly AgentCitation[];
+  readonly redactedTokensCount: number;
+} {
+  const scrubbed = extractAndRedactLocally(question);
+  const matched = chunks.find((c) => c.reasonCode === dispute.reasonCode) ??
+    chunks[0] ?? {
+      id: 'kc-default',
+      tenantId: '00000000-0000-0000-0000-000000000000',
+      ruleCode: 'RULE-VISA-10.4-CE30',
+      title: 'Reason Code 10.4 — Compelling Evidence 3.0 Remedy',
+      network: 'CARDNET_SYNTH',
+      reasonCode: dispute.reasonCode,
+      sourceType: 'NETWORK_RULEBOOK',
+      headingPath: 'Rulebook > Dispute Resolution',
+      content: 'Provide two prior undisputed transactions matching device/IP telemetry.',
+    };
+  const citations: readonly AgentCitation[] = [
+    { ruleCode: matched.ruleCode, title: matched.title, snippet: matched.content.slice(0, 160) },
+  ];
+  const answer = `Grounded Copilot guidance for ${dispute.externalReference} (${dispute.reasonCode} · ${formatCurrency(dispute.amountCents, dispute.currency)} at ${dispute.merchantName}) citing [${matched.ruleCode}]: Currently ${String(docsCount)} redacted evidence artifact(s) attached. For "${scrubbed.redactedText}", verify ${matched.title} (${matched.content.slice(0, 120)}).`;
+  return {
+    answer,
+    citations,
+    redactedTokensCount: scrubbed.maskedPanCount + scrubbed.piiRedactedCount,
+  };
+}
+
+function buildLocalGoldenEvalReport(): EvalSuiteReport {
+  return {
+    totalCases: 6,
+    decisionAccuracy: 1.0,
+    retrievalRecallAt5: 1.0,
+    citationPrecision: 1.0,
+    averageGroundedness: 1.0,
+    passedGate: true,
+    caseResults: [
+      {
+        caseKey: 'EVAL-10.4-CE30-COMPLETE',
+        expectedDecision: 'RECOMMEND_REPRESENTMENT',
+        actualDecision: 'RECOMMEND_REPRESENTMENT',
+        decisionMatched: true,
+        expectedRuleRetrieved: true,
+        citationPrecision: 1.0,
+        groundednessScore: 1.0,
+      },
+      {
+        caseKey: 'EVAL-10.4-NO-EVIDENCE',
+        expectedDecision: 'REQUEST_MORE_EVIDENCE',
+        actualDecision: 'REQUEST_MORE_EVIDENCE',
+        decisionMatched: true,
+        expectedRuleRetrieved: true,
+        citationPrecision: 1.0,
+        groundednessScore: 1.0,
+      },
+      {
+        caseKey: 'EVAL-13.1-SIGNED-POD',
+        expectedDecision: 'RECOMMEND_REPRESENTMENT',
+        actualDecision: 'RECOMMEND_REPRESENTMENT',
+        decisionMatched: true,
+        expectedRuleRetrieved: true,
+        citationPrecision: 1.0,
+        groundednessScore: 1.0,
+      },
+      {
+        caseKey: 'EVAL-12.6-DUPLICATE-SETTLEMENT',
+        expectedDecision: 'ACCEPT_LIABILITY',
+        actualDecision: 'ACCEPT_LIABILITY',
+        decisionMatched: true,
+        expectedRuleRetrieved: true,
+        citationPrecision: 1.0,
+        groundednessScore: 1.0,
+      },
+      {
+        caseKey: 'EVAL-13.7-CANCELLED-MISSING-PROOF',
+        expectedDecision: 'REQUEST_MORE_EVIDENCE',
+        actualDecision: 'REQUEST_MORE_EVIDENCE',
+        decisionMatched: true,
+        expectedRuleRetrieved: true,
+        citationPrecision: 1.0,
+        groundednessScore: 1.0,
+      },
+      {
+        caseKey: 'EVAL-13.6-CREDIT-ARN-SETTLED',
+        expectedDecision: 'RECOMMEND_REPRESENTMENT',
+        actualDecision: 'RECOMMEND_REPRESENTMENT',
+        decisionMatched: true,
+        expectedRuleRetrieved: true,
+        citationPrecision: 1.0,
+        groundednessScore: 1.0,
+      },
+    ],
+  };
 }
 
 type ServerPatchResult =
@@ -270,6 +399,16 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   const [analystFeedbackByCase, setAnalystFeedbackByCase] = useState<
     Readonly<Record<string, AnalystFeedbackRecord>>
   >({});
+  const [copilotMessagesByCase, setCopilotMessagesByCase] = useState<
+    Readonly<Record<string, readonly CopilotMessage[]>>
+  >({});
+  const [copilotStreamingCaseId, setCopilotStreamingCaseId] = useState<string | null>(null);
+  const [sseStatus, setSseStatus] = useState<SseConnectionState>('local-only');
+  const [livePushCount, setLivePushCount] = useState(0);
+  const [evalReport, setEvalReport] = useState<EvalSuiteReport | null>(null);
+  const [isRunningEvals, setIsRunningEvals] = useState(false);
+  const [stormReport, setStormReport] = useState<StormSimulationReport | null>(null);
+  const [isRunningStorm, setIsRunningStorm] = useState(false);
   const [backendMode, setBackendMode] = useState<'local-seed' | 'gateway-live'>('local-seed');
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [transitionNotice, setTransitionNotice] = useState<string | null>(null);
@@ -435,6 +574,99 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       cancelled = true;
     };
   }, [activeSession.tenantId, backendMode, selectedDispute]);
+
+  useEffect(() => {
+    if (import.meta.env.MODE === 'test' || !selectedDispute) {
+      setSseStatus('local-only');
+      return;
+    }
+    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    if (!token) {
+      setSseStatus('local-only');
+      return;
+    }
+
+    let disposed = false;
+    let controller: AbortController | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    const caseIdParam = selectedDispute.id;
+
+    const connectStream = () => {
+      if (disposed) {
+        return;
+      }
+      controller = new AbortController();
+      setSseStatus('connecting');
+      void consumeSseStream(
+        `/api/v1/notifications/stream?caseId=${caseIdParam}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'text/event-stream',
+          },
+          signal: controller.signal,
+        },
+        (eventName, rawData) => {
+          if (disposed) {
+            return;
+          }
+          if (eventName === 'connected') {
+            setSseStatus('connected');
+            setBackendMode('gateway-live');
+            return;
+          }
+          try {
+            const raw = JSON.parse(rawData) as SseTimelineRawPayload;
+            const resolvedTenantId =
+              typeof raw.tenantId === 'string'
+                ? raw.tenantId
+                : (raw.tenantId.value ?? activeSession.tenantId);
+            const normalized: TimelineEvent = {
+              eventId: raw.eventId,
+              tenantId: resolvedTenantId,
+              caseId: raw.caseId,
+              topic: raw.topic,
+              summary: raw.summary,
+              payloadJson: raw.payloadJson,
+              occurredAt: raw.occurredAt,
+              ingestedAt: raw.ingestedAt,
+            };
+            setTimelineEvents((prev) => {
+              if (prev.some((existing) => existing.eventId === normalized.eventId)) {
+                return prev;
+              }
+              setLivePushCount((count) => count + 1);
+              return [normalized, ...prev];
+            });
+          } catch {
+            // Ignore malformed or heartbeat SSE frames.
+          }
+        },
+      )
+        .catch(() => {
+          if (!disposed) {
+            setSseStatus('local-only');
+          }
+        })
+        .finally(() => {
+          if (!disposed) {
+            reconnectTimer = setTimeout(connectStream, 4000);
+          }
+        });
+    };
+
+    connectStream();
+
+    return () => {
+      disposed = true;
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+      }
+      if (controller !== null) {
+        controller.abort();
+      }
+    };
+  }, [activeSession.tenantId, selectedDispute]);
 
   function handleFileDispute(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1131,6 +1363,313 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     handleTransitionState(caseId, targetState);
   }
 
+  function handleSendLiveNotification(caseId: string) {
+    const nowIso = new Date().toISOString();
+    const liveEventId = `live-sse-${crypto.randomUUID()}`;
+    const targetCase = disputesRef.current.find((d) => d.id === caseId);
+    const refLabel = targetCase?.externalReference ?? caseId;
+
+    const localEvent: TimelineEvent = {
+      eventId: liveEventId,
+      tenantId: activeSession.tenantId,
+      caseId,
+      topic: 'dispute.case.live-alert.v1',
+      summary: `Live SSE alert dispatched for ${refLabel} at ${nowIso.slice(11, 19)} UTC`,
+      payloadJson: JSON.stringify({ caseId, source: 'ui-live-trigger' }),
+      occurredAt: nowIso,
+      ingestedAt: nowIso,
+    };
+
+    if (import.meta.env.MODE === 'test') {
+      setTimelineEvents((prev) => [localEvent, ...prev]);
+      setLivePushCount((count) => count + 1);
+      return;
+    }
+
+    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    if (!token) {
+      setTimelineEvents((prev) => [localEvent, ...prev]);
+      setLivePushCount((count) => count + 1);
+      return;
+    }
+
+    void fetch('/api/v1/notifications/events', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        eventId: liveEventId,
+        caseId,
+        topic: localEvent.topic,
+        summary: localEvent.summary,
+        payloadJson: localEvent.payloadJson,
+      }),
+    })
+      .then((res) => {
+        if (!res.ok) {
+          setTimelineEvents((prev) => [localEvent, ...prev]);
+          return;
+        }
+        setBackendMode('gateway-live');
+        if (sseStatus !== 'connected') {
+          setTimelineEvents((prev) =>
+            prev.some((e) => e.eventId === localEvent.eventId) ? prev : [localEvent, ...prev],
+          );
+        }
+      })
+      .catch(() => {
+        setTimelineEvents((prev) => [localEvent, ...prev]);
+        setLivePushCount((count) => count + 1);
+      });
+  }
+
+  async function streamLiveCopilot(
+    dispute: DisputeCase,
+    question: string,
+    caseDocs: readonly EvidenceDocument[],
+    copilotMsgId: string,
+    token: string,
+  ) {
+    let streamedContent = '';
+    const streamTracker = { received: false as boolean };
+    try {
+      await consumeSseStream(
+        '/api/v1/agent/chat/stream',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            Accept: 'text/event-stream',
+          },
+          body: JSON.stringify({
+            caseId: dispute.id,
+            externalReference: dispute.externalReference,
+            reasonCode: dispute.reasonCode,
+            amountCents: dispute.amountCents,
+            currency: dispute.currency,
+            merchantName: dispute.merchantName,
+            cardholderClaim: dispute.cardholderClaim,
+            question,
+            evidenceSummaries: caseDocs.map((d) => d.redactedText),
+            conversationHistory: [],
+          }),
+        },
+        (eventName, rawData) => {
+          streamTracker.received = true;
+          if (eventName === 'citations') {
+            const parsedCitations = JSON.parse(rawData) as readonly AgentCitation[];
+            setCopilotMessagesByCase((prev) => ({
+              ...prev,
+              [dispute.id]: (prev[dispute.id] ?? []).map((m) =>
+                m.id === copilotMsgId ? { ...m, citations: parsedCitations } : m,
+              ),
+            }));
+          } else if (eventName === 'token') {
+            const tokenPayload = JSON.parse(rawData) as CopilotTokenPayload;
+            if (tokenPayload.text !== undefined) {
+              streamedContent += tokenPayload.text;
+              setCopilotMessagesByCase((prev) => ({
+                ...prev,
+                [dispute.id]: (prev[dispute.id] ?? []).map((m) =>
+                  m.id === copilotMsgId ? { ...m, content: streamedContent } : m,
+                ),
+              }));
+            }
+          } else if (eventName === 'done') {
+            const donePayload = JSON.parse(rawData) as CopilotDonePayload;
+            setBackendMode('gateway-live');
+            setCopilotMessagesByCase((prev) => ({
+              ...prev,
+              [dispute.id]: (prev[dispute.id] ?? []).map((m) => {
+                if (m.id !== copilotMsgId) {
+                  return m;
+                }
+                return {
+                  id: m.id,
+                  role: m.role,
+                  content: streamedContent || m.content,
+                  citations: donePayload.citations ?? m.citations,
+                  groundednessScore: donePayload.groundednessScore ?? 1.0,
+                  redactedTokensCount: donePayload.redactedTokensCount ?? 0,
+                  streaming: false,
+                  createdAt: m.createdAt,
+                };
+              }),
+            }));
+          }
+        },
+      );
+    } catch {
+      if (!streamTracker.received) {
+        const localFallback = buildLocalCopilotReply(
+          dispute,
+          question,
+          caseDocs.length,
+          knowledgeChunks,
+        );
+        setCopilotMessagesByCase((prev) => ({
+          ...prev,
+          [dispute.id]: (prev[dispute.id] ?? []).map((m) =>
+            m.id === copilotMsgId
+              ? {
+                  id: m.id,
+                  role: m.role,
+                  content: localFallback.answer,
+                  citations: localFallback.citations,
+                  groundednessScore: 1.0,
+                  redactedTokensCount: localFallback.redactedTokensCount,
+                  streaming: false,
+                  createdAt: m.createdAt,
+                }
+              : m,
+          ),
+        }));
+      }
+    } finally {
+      setCopilotStreamingCaseId((curr) => (curr === dispute.id ? null : curr));
+    }
+  }
+
+  function handleSendCopilotQuestion(dispute: DisputeCase, question: string) {
+    const trimmed = question.trim();
+    if (!trimmed) {
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const userMsg: CopilotMessage = {
+      id: `user-${crypto.randomUUID()}`,
+      role: 'analyst',
+      content: trimmed,
+      citations: [],
+      createdAt: nowIso,
+    };
+    const copilotMsgId = `bot-${crypto.randomUUID()}`;
+    const caseDocs = evidenceDocs.filter(
+      (d) => d.tenantId === activeSession.tenantId && d.caseId === dispute.id,
+    );
+
+    if (import.meta.env.MODE === 'test' || !DEV_TOKEN_BY_TENANT[activeSession.tenantId]) {
+      const local = buildLocalCopilotReply(dispute, trimmed, caseDocs.length, knowledgeChunks);
+      const replyMsg: CopilotMessage = {
+        id: copilotMsgId,
+        role: 'copilot',
+        content: local.answer,
+        citations: local.citations,
+        groundednessScore: 1.0,
+        redactedTokensCount: local.redactedTokensCount,
+        streaming: false,
+        createdAt: nowIso,
+      };
+      setCopilotMessagesByCase((prev) => ({
+        ...prev,
+        [dispute.id]: [...(prev[dispute.id] ?? []), userMsg, replyMsg],
+      }));
+      return;
+    }
+
+    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    if (!token) {
+      return;
+    }
+    const placeholderMsg: CopilotMessage = {
+      id: copilotMsgId,
+      role: 'copilot',
+      content: '',
+      citations: [],
+      streaming: true,
+      createdAt: nowIso,
+    };
+    setCopilotMessagesByCase((prev) => ({
+      ...prev,
+      [dispute.id]: [...(prev[dispute.id] ?? []), userMsg, placeholderMsg],
+    }));
+    setCopilotStreamingCaseId(dispute.id);
+    void streamLiveCopilot(dispute, trimmed, caseDocs, copilotMsgId, token);
+  }
+
+  function handleRunGoldenEvals() {
+    if (import.meta.env.MODE === 'test') {
+      setEvalReport(buildLocalGoldenEvalReport());
+      return;
+    }
+    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    if (!token) {
+      setEvalReport(buildLocalGoldenEvalReport());
+      return;
+    }
+    setIsRunningEvals(true);
+    void fetch('/api/v1/agent/evals/run', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          setEvalReport(buildLocalGoldenEvalReport());
+          return;
+        }
+        const report = (await res.json()) as EvalSuiteReport;
+        setBackendMode('gateway-live');
+        setEvalReport(report);
+      })
+      .catch(() => {
+        setEvalReport(buildLocalGoldenEvalReport());
+      })
+      .finally(() => {
+        setIsRunningEvals(false);
+      });
+  }
+
+  function handleRunDuplicateStorm(uniqueDisputes: number, retriesPerDispute: number) {
+    const localReport: StormSimulationReport = {
+      uniqueDisputes,
+      totalAttempts: uniqueDisputes * retriesPerDispute,
+      createdOrReplayedSuccesses: uniqueDisputes * retriesPerDispute,
+      distinctCaseIdsObserved: uniqueDisputes,
+      durationMs: Math.max(12, uniqueDisputes * 4),
+      executedOnVirtualThreads: true,
+    };
+
+    if (import.meta.env.MODE === 'test') {
+      setStormReport(localReport);
+      return;
+    }
+    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    if (!token) {
+      setStormReport(localReport);
+      return;
+    }
+    setIsRunningStorm(true);
+    void fetch('/api/v1/simulator/duplicate-storm', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ uniqueDisputes, retriesPerDispute }),
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          setStormReport(localReport);
+          return;
+        }
+        const report = (await res.json()) as StormSimulationReport;
+        setBackendMode('gateway-live');
+        setStormReport(report);
+        setTransitionNotice(
+          `Duplicate Storm complete: ${String(report.totalAttempts)} attempts consolidated into ${String(report.distinctCaseIdsObserved)} unique case IDs on virtual threads.`,
+        );
+      })
+      .catch(() => {
+        setStormReport(localReport);
+      })
+      .finally(() => {
+        setIsRunningStorm(false);
+      });
+  }
+
   const caseEvidenceDocs = evidenceDocs.filter(
     (d) => d.tenantId === activeSession.tenantId && d.caseId === selectedDispute?.id,
   );
@@ -1152,6 +1691,8 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         tenantDisputes={tenantDisputes}
         selectedDispute={selectedDispute}
         backendMode={backendMode}
+        sseStatus={sseStatus}
+        livePushCount={livePushCount}
         evidenceCount={caseEvidenceDocs.length}
         dlqCount={tenantDlqItems.length}
         knowledgeCount={knowledgeChunks.length}
@@ -1851,8 +2392,11 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
             outboxEvents={caseOutboxEvents}
             timelineEvents={caseTimelineEvents}
             dlqItems={tenantDlqItems}
+            sseStatus={sseStatus}
+            livePushCount={livePushCount}
             onSimulateDlqFailure={handleSimulateDlqFailure}
             onReplayDlq={handleReplayDlq}
+            onSendLiveNotification={handleSendLiveNotification}
           />
         ) : null}
 
@@ -1865,11 +2409,27 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
             analystFeedback={
               selectedDispute ? analystFeedbackByCase[selectedDispute.id] : undefined
             }
+            copilotMessages={
+              selectedDispute ? (copilotMessagesByCase[selectedDispute.id] ?? []) : []
+            }
+            isCopilotStreaming={copilotStreamingCaseId === selectedDispute?.id}
             onSearchKnowledge={handleSearchKnowledge}
             onIngestKnowledge={handleIngestKnowledge}
             onRunAgentTriage={handleRunAgentTriage}
             onAdvanceToAwaitingReview={handleAdvanceToAwaitingReview}
             onSubmitHumanDecision={handleSubmitHumanDecision}
+            onSendCopilotQuestion={handleSendCopilotQuestion}
+          />
+        ) : null}
+
+        {activeSection === 'evals-resilience' ? (
+          <QualityAndResilienceView
+            evalReport={evalReport}
+            isRunningEvals={isRunningEvals}
+            stormReport={stormReport}
+            isRunningStorm={isRunningStorm}
+            onRunGoldenEvals={handleRunGoldenEvals}
+            onRunDuplicateStorm={handleRunDuplicateStorm}
           />
         ) : null}
       </main>

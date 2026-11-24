@@ -3,10 +3,12 @@ import { type SyntheticEvent, useEffect, useState } from 'react';
 import type {
   AgentTriageResult,
   AnalystFeedbackRecord,
+  CopilotMessage,
   DisputeCase,
   KnowledgeChunkItem,
 } from '../types/dispute';
 import { isPostReviewState, isPreReviewState } from '../utils/disputeStateMachine';
+import { CaseCopilotPanel } from './CaseCopilotPanel';
 
 export interface PolicyIngestInput {
   readonly ruleCode: string;
@@ -21,6 +23,8 @@ export interface PolicyRagAndAiViewProps {
   readonly activeRecommendation: AgentTriageResult | undefined;
   readonly isAdvancingCase: boolean;
   readonly analystFeedback: AnalystFeedbackRecord | undefined;
+  readonly copilotMessages: readonly CopilotMessage[];
+  readonly isCopilotStreaming: boolean;
   readonly onSearchKnowledge: (query: string, reasonCode: string) => void;
   readonly onIngestKnowledge: (input: PolicyIngestInput) => void;
   readonly onRunAgentTriage: (dispute: DisputeCase) => void;
@@ -32,6 +36,7 @@ export interface PolicyRagAndAiViewProps {
     originalDraft: string,
     finalDraft: string,
   ) => void;
+  readonly onSendCopilotQuestion: (dispute: DisputeCase, question: string) => void;
 }
 
 const SAMPLE_QUERIES: readonly {
@@ -68,11 +73,14 @@ export function PolicyRagAndAiView({
   activeRecommendation,
   isAdvancingCase,
   analystFeedback,
+  copilotMessages,
+  isCopilotStreaming,
   onSearchKnowledge,
   onIngestKnowledge,
   onRunAgentTriage,
   onAdvanceToAwaitingReview,
   onSubmitHumanDecision,
+  onSendCopilotQuestion,
 }: PolicyRagAndAiViewProps) {
   const [searchQuery, setSearchQuery] = useState(
     'Compelling Evidence 3.0 prior undisputed device fingerprint IP match',
@@ -722,6 +730,13 @@ export function PolicyRagAndAiView({
           )}
         </div>
       </div>
+
+      <CaseCopilotPanel
+        selectedDispute={selectedDispute}
+        messages={copilotMessages}
+        isStreaming={isCopilotStreaming}
+        onSendQuestion={onSendCopilotQuestion}
+      />
     </section>
   );
 }

@@ -13,7 +13,9 @@ export type DocumentType =
   'RECEIPT' | 'TRACKING' | 'TERMS_OF_SERVICE' | 'MERCHANT_REBUTTAL' | 'CARDHOLDER_STATEMENT';
 
 export type WorkspaceSection =
-  'queue' | 'file-dispute' | 'evidence-idp' | 'events-dlq' | 'ai-triage';
+  'queue' | 'file-dispute' | 'evidence-idp' | 'events-dlq' | 'ai-triage' | 'evals-resilience';
+
+export type SseConnectionState = 'connecting' | 'connected' | 'local-only';
 
 export interface DisputeCase {
   readonly id: string;
@@ -175,4 +177,44 @@ export interface AnalystFeedbackRecord {
   readonly wasEdited: boolean;
   readonly charDelta: number;
   readonly submittedAt: string;
+}
+
+export interface CopilotMessage {
+  readonly id: string;
+  readonly role: 'analyst' | 'copilot';
+  readonly content: string;
+  readonly citations: readonly AgentCitation[];
+  readonly groundednessScore?: number;
+  readonly redactedTokensCount?: number;
+  readonly streaming?: boolean;
+  readonly createdAt: string;
+}
+
+export interface EvalCaseResult {
+  readonly caseKey: string;
+  readonly expectedDecision: string;
+  readonly actualDecision: string;
+  readonly decisionMatched: boolean;
+  readonly expectedRuleRetrieved: boolean;
+  readonly citationPrecision: number;
+  readonly groundednessScore: number;
+}
+
+export interface EvalSuiteReport {
+  readonly totalCases: number;
+  readonly decisionAccuracy: number;
+  readonly retrievalRecallAt5: number;
+  readonly citationPrecision: number;
+  readonly averageGroundedness: number;
+  readonly passedGate: boolean;
+  readonly caseResults: readonly EvalCaseResult[];
+}
+
+export interface StormSimulationReport {
+  readonly uniqueDisputes: number;
+  readonly totalAttempts: number;
+  readonly createdOrReplayedSuccesses: number;
+  readonly distinctCaseIdsObserved: number;
+  readonly durationMs: number;
+  readonly executedOnVirtualThreads: boolean;
 }

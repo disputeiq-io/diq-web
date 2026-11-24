@@ -2,6 +2,7 @@ import type {
   CaseOutboxEvent,
   DeadLetterMessage,
   DisputeCase,
+  SseConnectionState,
   TimelineEvent,
 } from '../types/dispute';
 
@@ -10,8 +11,11 @@ export interface EventBackboneViewProps {
   readonly outboxEvents: readonly CaseOutboxEvent[];
   readonly timelineEvents: readonly TimelineEvent[];
   readonly dlqItems: readonly DeadLetterMessage[];
+  readonly sseStatus: SseConnectionState;
+  readonly livePushCount: number;
   readonly onSimulateDlqFailure: (caseId: string, reason?: string) => void;
   readonly onReplayDlq: (dlqId: string) => void;
+  readonly onSendLiveNotification: (caseId: string) => void;
 }
 
 const FAILURE_PRESETS: readonly { readonly label: string; readonly reason: string }[] = [
@@ -25,8 +29,11 @@ export function EventBackboneView({
   outboxEvents,
   timelineEvents,
   dlqItems,
+  sseStatus,
+  livePushCount,
   onSimulateDlqFailure,
   onReplayDlq,
+  onSendLiveNotification,
 }: EventBackboneViewProps) {
   if (selectedDispute === undefined) {
     return (
@@ -63,7 +70,42 @@ export function EventBackboneView({
           </p>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+          <span
+            style={{
+              padding: '0.25rem 0.55rem',
+              fontSize: '0.75rem',
+              borderRadius: 999,
+              border:
+                sseStatus === 'connected' ? '1px solid #15803d' : '1px solid var(--diq-border)',
+              color: sseStatus === 'connected' ? '#15803d' : 'var(--diq-muted)',
+              fontWeight: 600,
+            }}
+          >
+            {sseStatus === 'connected'
+              ? `Live SSE Stream: Connected (${String(livePushCount)} pushed)`
+              : sseStatus === 'connecting'
+                ? 'Live SSE Stream: Connecting...'
+                : 'SSE Stream: Local Mode'}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              onSendLiveNotification(selectedDispute.id);
+            }}
+            style={{
+              padding: '0.35rem 0.65rem',
+              fontSize: '0.75rem',
+              borderRadius: 6,
+              border: 'none',
+              backgroundColor: 'var(--diq-accent)',
+              color: '#ffffff',
+              fontWeight: 500,
+              cursor: 'pointer',
+            }}
+          >
+            Send Live SSE Notification
+          </button>
           {FAILURE_PRESETS.map((preset) => (
             <button
               key={preset.label}

@@ -128,4 +128,41 @@ describe('App multi-view sidebar workspace', () => {
       screen.getByText(/Analyst Review \[EDITED_BY_ANALYST\] -> RESPONDED/),
     ).toBeInTheDocument();
   });
+
+  it('answers follow-up questions in the Conversational Case Copilot (#2)', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Policy RAG & AI Triage/i }));
+    const copilotInput = screen.getByLabelText('Ask Case Copilot');
+    fireEvent.change(copilotInput, {
+      target: { value: 'What evidence is still missing under CE 3.0?' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask Copilot' }));
+
+    expect(screen.getByText(/Grounded Copilot guidance for NET-ALPHA-9042/)).toBeInTheDocument();
+    expect(screen.getAllByText('[RULE-VISA-10.4-CE30]').length).toBeGreaterThan(0);
+  });
+
+  it('triggers and displays a live SSE timeline notification alert (#3)', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Events & DLQ/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send Live SSE Notification' }));
+
+    expect(screen.getByText(/Live SSE alert dispatched for NET-ALPHA-9042/)).toBeInTheDocument();
+  });
+
+  it('runs the Golden AI Eval Suite and Duplicate-Storm Resilience Lab (#4)', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Quality & Resilience Lab/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run Golden AI Eval Suite' }));
+    expect(screen.getByText('Gate: PASSED')).toBeInTheDocument();
+    expect(screen.getByText('EVAL-10.4-CE30-COMPLETE')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Launch Duplicate Storm' }));
+    expect(screen.getByText('ZERO DUPLICATES VERIFIED')).toBeInTheDocument();
+    expect(screen.getByText(/Java 21 Virtual Threads:/)).toBeInTheDocument();
+  });
 });

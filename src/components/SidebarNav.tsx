@@ -1,4 +1,9 @@
-import type { DisputeCase, TenantSession, WorkspaceSection } from '../types/dispute';
+import type {
+  DisputeCase,
+  SseConnectionState,
+  TenantSession,
+  WorkspaceSection,
+} from '../types/dispute';
 
 export interface SidebarNavProps {
   readonly serviceName: string;
@@ -8,6 +13,8 @@ export interface SidebarNavProps {
   readonly tenantDisputes: readonly DisputeCase[];
   readonly selectedDispute: DisputeCase | undefined;
   readonly backendMode: 'local-seed' | 'gateway-live';
+  readonly sseStatus: SseConnectionState;
+  readonly livePushCount: number;
   readonly evidenceCount: number;
   readonly dlqCount: number;
   readonly knowledgeCount: number;
@@ -31,6 +38,8 @@ export function SidebarNav({
   tenantDisputes,
   selectedDispute,
   backendMode,
+  sseStatus,
+  livePushCount,
   evidenceCount,
   dlqCount,
   knowledgeCount,
@@ -66,8 +75,14 @@ export function SidebarNav({
     {
       id: 'ai-triage',
       label: 'Policy RAG & AI Triage',
-      subtitle: 'Hybrid RRF & LangGraph4j',
+      subtitle: 'Hybrid RRF & Copilot',
       badge: `${String(knowledgeCount)} Rules`,
+    },
+    {
+      id: 'evals-resilience',
+      label: 'Quality & Resilience Lab',
+      subtitle: 'CI Evals & Storm Lab',
+      badge: 'Lab',
     },
   ];
 
@@ -118,6 +133,24 @@ export function SidebarNav({
         }}
       >
         <span aria-hidden="true">🔒</span> Istio Ambient mTLS: STRICT
+      </div>
+
+      <div
+        aria-live="polite"
+        style={{
+          border: '1px solid var(--diq-border)',
+          borderRadius: 6,
+          padding: '0.35rem 0.625rem',
+          fontSize: '0.75rem',
+          backgroundColor: 'var(--diq-bg)',
+          color: sseStatus === 'connected' ? '#15803d' : 'var(--diq-muted)',
+        }}
+      >
+        {sseStatus === 'connected'
+          ? `● Live SSE: Connected (${String(livePushCount)} pushed)`
+          : sseStatus === 'connecting'
+            ? '◐ Live SSE: Connecting...'
+            : '○ SSE: Local Mode'}
       </div>
 
       <div style={{ display: 'grid', gap: '0.625rem' }}>
