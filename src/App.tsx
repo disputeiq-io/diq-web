@@ -410,6 +410,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   const [stormReport, setStormReport] = useState<StormSimulationReport | null>(null);
   const [isRunningStorm, setIsRunningStorm] = useState(false);
   const [backendMode, setBackendMode] = useState<'local-seed' | 'gateway-live'>('local-seed');
+  const [persistedCaseIds, setPersistedCaseIds] = useState<ReadonlySet<string>>(() => new Set());
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [transitionNotice, setTransitionNotice] = useState<string | null>(null);
   const [isAdvancingCase, setIsAdvancingCase] = useState(false);
@@ -439,22 +440,41 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       return;
     }
     let cancelled = false;
-    void fetch('/api/v1/disputes', {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (res) => {
-        if (!res.ok) {
+    const headers = { Authorization: `Bearer ${token}` };
+    void Promise.all([
+      fetch('/api/v1/disputes', { headers }),
+      fetch('/api/v1/knowledge/chunks', { headers }),
+    ])
+      .then(async ([disputesRes, knowledgeRes]) => {
+        if (cancelled) {
           return;
         }
-        const data = (await res.json()) as DisputeListPayload;
-        const items = data.items;
-        if (!cancelled && items !== undefined) {
-          setBackendMode('gateway-live');
-          if (items.length > 0) {
+        if (disputesRes.ok) {
+          const data = (await disputesRes.json()) as DisputeListPayload;
+          const items = data.items;
+          if (items !== undefined) {
+            setBackendMode('gateway-live');
+            setPersistedCaseIds((prev) => {
+              const next = new Set(prev);
+              for (const item of items) {
+                next.add(item.id);
+              }
+              return next;
+            });
             setDisputes((prev) => [
               ...items,
               ...prev.filter((d) => d.tenantId !== activeSession.tenantId),
             ]);
+            setSelectedCaseId((curr) =>
+              curr !== null && items.some((d) => d.id === curr) ? curr : (items[0]?.id ?? null),
+            );
+          }
+        }
+        if (knowledgeRes.ok) {
+          const kData = (await knowledgeRes.json()) as KnowledgeListPayload;
+          if (kData.items !== undefined && kData.items.length > 0) {
+            const loadedChunks = kData.items;
+            setKnowledgeChunks(loadedChunks);
           }
         }
       })
@@ -495,9 +515,17 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     () => tenantDisputes.find((d) => d.id === selectedCaseId) ?? tenantDisputes[0],
     [tenantDisputes, selectedCaseId],
   );
+  const selectedDisputeId = selectedDispute?.id ?? null;
+  const isSelectedDisputePersisted =
+    selectedDisputeId !== null && persistedCaseIds.has(selectedDisputeId);
 
   useEffect(() => {
-    if (import.meta.env.MODE === 'test' || backendMode !== 'gateway-live' || !selectedDispute) {
+    if (
+      import.meta.env.MODE === 'test' ||
+      backendMode !== 'gateway-live' ||
+      selectedDisputeId === null ||
+      !isSelectedDisputePersisted
+    ) {
       return;
     }
     const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
@@ -508,11 +536,11 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     const headers = { Authorization: `Bearer ${token}` };
 
     void Promise.all([
-      fetch(`/api/v1/disputes/${selectedDispute.id}/events`, { headers }),
-      fetch(`/api/v1/documents?caseId=${selectedDispute.id}`, { headers }),
-      fetch(`/api/v1/notifications/timeline?caseId=${selectedDispute.id}`, { headers }),
+      fetch(`/api/v1/disputes/${selectedDisputeId}/events`, { headers }),
+      fetch(`/api/v1/documents?caseId=${selectedDisputeId}`, { headers }),
+      fetch(`/api/v1/notifications/timeline?caseId=${selectedDisputeId}`, { headers }),
       fetch('/api/v1/notifications/dlq', { headers }),
-      fetch(`/api/v1/agent/recommendations?caseId=${selectedDispute.id}`, { headers }),
+      fetch(`/api/v1/agent/recommendations?caseId=${selectedDisputeId}`, { headers }),
     ])
       .then(async ([evRes, docRes, tlRes, dlqRes, recRes]) => {
         if (cancelled) {
@@ -520,31 +548,31 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         }
         if (evRes.ok) {
           const evData = (await evRes.json()) as OutboxListPayload;
-          if (evData.events !== undefined && evData.events.length > 0) {
+          if (evData.events !== undefined) {
             const loaded = evData.events;
             setOutboxEvents((prev) => [
               ...loaded,
-              ...prev.filter((e) => e.caseId !== selectedDispute.id),
+              ...prev.filter((e) => e.caseId !== selectedDisputeId),
             ]);
           }
         }
         if (docRes.ok) {
           const docData = (await docRes.json()) as EvidenceListPayload;
-          if (docData.items !== undefined && docData.items.length > 0) {
+          if (docData.items !== undefined) {
             const loaded = docData.items;
             setEvidenceDocs((prev) => [
               ...loaded,
-              ...prev.filter((d) => d.caseId !== selectedDispute.id),
+              ...prev.filter((d) => d.caseId !== selectedDisputeId),
             ]);
           }
         }
         if (tlRes.ok) {
           const tlData = (await tlRes.json()) as TimelineListPayload;
-          if (tlData.items !== undefined && tlData.items.length > 0) {
+          if (tlData.items !== undefined) {
             const loaded = tlData.items;
             setTimelineEvents((prev) => [
               ...loaded,
-              ...prev.filter((t) => t.caseId !== selectedDispute.id),
+              ...prev.filter((t) => t.caseId !== selectedDisputeId),
             ]);
           }
         }
@@ -562,7 +590,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
           const recData = (await recRes.json()) as RecommendationListPayload;
           const latestRec = recData.items?.[0];
           if (latestRec !== undefined) {
-            setRecommendations((prev) => ({ ...prev, [selectedDispute.id]: latestRec }));
+            setRecommendations((prev) => ({ ...prev, [selectedDisputeId]: latestRec }));
           }
         }
       })
@@ -573,10 +601,10 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     return () => {
       cancelled = true;
     };
-  }, [activeSession.tenantId, backendMode, selectedDispute]);
+  }, [activeSession.tenantId, backendMode, selectedDisputeId, isSelectedDisputePersisted]);
 
   useEffect(() => {
-    if (import.meta.env.MODE === 'test' || !selectedDispute) {
+    if (import.meta.env.MODE === 'test' || backendMode !== 'gateway-live') {
       setSseStatus('local-only');
       return;
     }
@@ -589,7 +617,10 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     let disposed = false;
     let controller: AbortController | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-    const caseIdParam = selectedDispute.id;
+    const streamUrl =
+      selectedDisputeId !== null && isSelectedDisputePersisted
+        ? `/api/v1/notifications/stream?caseId=${selectedDisputeId}`
+        : '/api/v1/notifications/stream';
 
     const connectStream = () => {
       if (disposed) {
@@ -598,7 +629,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       controller = new AbortController();
       setSseStatus('connecting');
       void consumeSseStream(
-        `/api/v1/notifications/stream?caseId=${caseIdParam}`,
+        streamUrl,
         {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -612,7 +643,6 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
           }
           if (eventName === 'connected') {
             setSseStatus('connected');
-            setBackendMode('gateway-live');
             return;
           }
           try {
@@ -666,7 +696,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         controller.abort();
       }
     };
-  }, [activeSession.tenantId, selectedDispute]);
+  }, [activeSession.tenantId, backendMode, selectedDisputeId, isSelectedDisputePersisted]);
 
   function handleFileDispute(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -751,6 +781,11 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
             }
             const persisted = (await res.json()) as DisputeCase;
             setBackendMode('gateway-live');
+            setPersistedCaseIds((prev) => {
+              const next = new Set(prev);
+              next.add(persisted.id);
+              return next;
+            });
             setSelectedCaseId(persisted.id);
             setDisputes((prev) => prev.map((d) => (d.id === optimisticId ? persisted : d)));
           })
@@ -1661,6 +1696,32 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         setTransitionNotice(
           `Duplicate Storm complete: ${String(report.totalAttempts)} attempts consolidated into ${String(report.distinctCaseIdsObserved)} unique case IDs on virtual threads.`,
         );
+        void fetch('/api/v1/disputes', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+          .then(async (listRes) => {
+            if (!listRes.ok) {
+              return;
+            }
+            const data = (await listRes.json()) as DisputeListPayload;
+            const items = data.items;
+            if (items !== undefined) {
+              setPersistedCaseIds((prev) => {
+                const next = new Set(prev);
+                for (const item of items) {
+                  next.add(item.id);
+                }
+                return next;
+              });
+              setDisputes((prev) => [
+                ...items,
+                ...prev.filter((d) => d.tenantId !== activeSession.tenantId),
+              ]);
+            }
+          })
+          .catch(() => {
+            // Queue refresh is best-effort.
+          });
       })
       .catch(() => {
         setStormReport(localReport);
