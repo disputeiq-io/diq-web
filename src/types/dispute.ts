@@ -129,9 +129,9 @@ export interface KnowledgeChunkItem {
   readonly sourceType: string;
   readonly headingPath: string;
   readonly content: string;
-  readonly rrfScore?: number;
-  readonly cosineScore?: number;
-  readonly lexicalScore?: number;
+  readonly rrfScore?: number | null;
+  readonly cosineScore?: number | null;
+  readonly lexicalScore?: number | null;
 }
 
 export interface AgentStepTrace {

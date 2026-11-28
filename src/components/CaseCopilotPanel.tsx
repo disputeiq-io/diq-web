@@ -188,7 +188,7 @@ export function CaseCopilotPanel({
                       ))}
                     </div>
                   ) : null}
-                  {msg.role === 'copilot' && msg.groundednessScore !== undefined ? (
+                  {msg.role === 'copilot' && typeof msg.groundednessScore === 'number' ? (
                     <div
                       style={{
                         marginTop: '0.35rem',

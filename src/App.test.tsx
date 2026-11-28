@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { App } from './App';
+import { PolicyRagAndAiView } from './components/PolicyRagAndAiView';
 
 describe('App multi-view sidebar workspace', () => {
   it('renders active tenant queue and mTLS status in sidebar shell', () => {
@@ -164,5 +165,45 @@ describe('App multi-view sidebar workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Launch Duplicate Storm' }));
     expect(screen.getByText('ZERO DUPLICATES VERIFIED')).toBeInTheDocument();
     expect(screen.getByText(/Java 21 Virtual Threads:/)).toBeInTheDocument();
+  });
+
+  it('renders PolicyRagAndAiView safely when knowledge chunks carry null RRF scores', () => {
+    render(
+      <PolicyRagAndAiView
+        selectedDispute={undefined}
+        knowledgeChunks={[
+          {
+            id: 'kc-null-score',
+            tenantId: '11111111-1111-1111-1111-111111111111',
+            ruleCode: 'PLAYBOOK-NULL-SCORE',
+            title: 'Null RRF Score Chunks Regression Case',
+            network: 'CARDNET_SYNTH',
+            reasonCode: '10.4-CARD-ABSENT-FRAUD',
+            sourceType: 'TENANT_PLAYBOOK',
+            headingPath: 'Tenant Playbook > Null Test',
+            content: 'Chunk loaded from /api/v1/knowledge/chunks with null score fields.',
+            rrfScore: null,
+            cosineScore: null,
+            lexicalScore: null,
+          },
+        ]}
+        activeRecommendation={undefined}
+        isAdvancingCase={false}
+        analystFeedback={undefined}
+        copilotMessages={[]}
+        isCopilotStreaming={false}
+        onSearchKnowledge={vi.fn()}
+        onIngestKnowledge={vi.fn()}
+        onRunAgentTriage={vi.fn()}
+        onAdvanceToAwaitingReview={vi.fn()}
+        onSubmitHumanDecision={vi.fn()}
+        onSendCopilotQuestion={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByText(/\[PLAYBOOK-NULL-SCORE\] Null RRF Score Chunks Regression Case/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/RRF:/)).not.toBeInTheDocument();
   });
 });

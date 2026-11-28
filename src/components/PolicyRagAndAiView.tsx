@@ -289,7 +289,7 @@ export function PolicyRagAndAiView({
                   <strong>
                     [{chunk.ruleCode}] {chunk.title}
                   </strong>
-                  {chunk.rrfScore !== undefined ? (
+                  {typeof chunk.rrfScore === 'number' ? (
                     <span style={{ fontSize: '0.75rem', color: 'var(--diq-muted)' }}>
                       RRF: {chunk.rrfScore.toFixed(4)}
                     </span>
