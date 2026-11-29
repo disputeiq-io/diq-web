@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { App } from './App';
 import { PolicyRulebookView } from './components/PolicyRulebookView';
+import { TriageQueueView } from './components/TriageQueueView';
+import type { DisputeCase } from './types/dispute';
 
 describe('App multi-view sidebar workspace', () => {
   it('renders active tenant queue and mTLS status in sidebar shell', () => {
@@ -294,5 +296,56 @@ describe('App multi-view sidebar workspace', () => {
     const fileSection = fileHeading.closest('section');
     expect(fileSection).not.toBeNull();
     expect(fileSection?.style.maxWidth).toBe('');
+  });
+
+  it('paginates scrollable triage queue on scroll offset and pins selected-case footer', () => {
+    const manyDisputes: DisputeCase[] = Array.from({ length: 35 }, (_, idx) => ({
+      id: `case-scroll-${String(idx + 1)}`,
+      tenantId: '11111111-1111-1111-1111-111111111111',
+      externalReference: `SYNTH-SCROLL-${String(idx + 1).padStart(3, '0')}`,
+      cardNetwork: 'CARDNET_SYNTH',
+      reasonCode: '10.4-CARD-ABSENT-FRAUD',
+      amountCents: 15000,
+      currency: 'USD',
+      merchantName: `Synthetic Merchant ${String(idx + 1)}`,
+      cardholderClaim: 'Unauthorized transaction.',
+      state: 'FILED',
+      responseDeadline: '2026-12-30T00:00:00.000Z',
+      createdAt: '2026-11-29T00:00:00.000Z',
+    }));
+
+    const { container } = render(
+      <TriageQueueView
+        tenantName="Issuer Alpha"
+        tenantDisputes={manyDisputes}
+        filteredDisputes={manyDisputes}
+        selectedDispute={manyDisputes[0]}
+        stateFilter="ALL"
+        searchTerm=""
+        evidenceCount={1}
+        outboxCount={1}
+        pageSize={10}
+        onSearchChange={vi.fn()}
+        onStateFilterChange={vi.fn()}
+        onSelectCase={vi.fn()}
+        onNavigateSection={vi.fn()}
+      />,
+    );
+
+    const scrollBox = container.querySelector<HTMLElement>('.diq-table-scroll');
+    expect(scrollBox).not.toBeNull();
+    expect(container.querySelector('.diq-queue-footer')).not.toBeNull();
+    expect(screen.getByText('Showing 10 of 35 cases')).toBeInTheDocument();
+
+    if (scrollBox) {
+      Object.defineProperty(scrollBox, 'scrollHeight', { value: 1000, configurable: true });
+      Object.defineProperty(scrollBox, 'clientHeight', { value: 400, configurable: true });
+      Object.defineProperty(scrollBox, 'scrollTop', { value: 550, configurable: true });
+      fireEvent.scroll(scrollBox);
+    }
+    expect(screen.getByText('Showing 20 of 35 cases')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load More Cases' }));
+    expect(screen.getByText('Showing 30 of 35 cases')).toBeInTheDocument();
   });
 });

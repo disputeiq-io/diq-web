@@ -1,14 +1,30 @@
 # diq-web
 
-Analyst triage console and Case Copilot UI for **DisputeIQ**.
+Responsive React 19 + TypeScript + Vite analyst triage console and conversational **Case Copilot** for **DisputeIQ**.
 
-## Verify
+## Workspace Architecture
+
+- **Case Workspace**:
+  - **Triage Queue** (`TriageQueueView`): Multi-tenant KPI strip, status/search filtering, scrollable case table with offset-triggered progressive loading (`Load More Cases`), and a sticky selected-case action footer (`Open Evidence IDP`, `Open Event Outbox & DLQ`, `Open AI Triage`).
+  - **File Dispute** (`FileDisputeView`): Sample preset selector (`Load Sample Preset`) and validated chargeback intake form.
+  - **Evidence IDP Lab** (`EvidenceIdpView`): Sample document selector, client/server Luhn PAN & PII masking (`****-****-****-1111`), and collapsible redacted text inspection.
+  - **Events & DLQ** (`EventBackboneView`): Tabbed **Live Timeline** (SSE stream), **Transactional Outbox**, and **Dead Letter Queue** with failure simulation presets and deterministic replay.
+  - **AI Triage & Copilot** (`PolicyRagAndAiView` + `CaseCopilotPanel`): Tabbed **Triage & Draft Review** (LangGraph4j execution, editable representment draft diffing, human approval/liability acceptance, collapsible citations & 6-node execution trace) and **Case Copilot** (SSE streaming Q&A).
+- **Platform**:
+  - **Policy Rulebook** (`PolicyRulebookView`): Hybrid pgvector + BM25 RRF search and toggleable tenant playbook ingestion drawer.
+  - **Quality & Resilience Lab** (`QualityAndResilienceView`): Tabbed **Golden AI Eval Gate** (`POST /api/v1/agent/evals/run`) and **Duplicate-Storm Lab** (`POST /api/v1/simulator/duplicate-storm`).
+- **Multi-Resolution Support**: Fluid CSS layout and viewport breakpoints supporting narrow/tablet (`<960px`), laptop (`1280×800`), Full HD (`1920×1080`), 2K/WQXGA (`2560×1440`, `2560×1600`), and 4K UHD (`3840×2160`).
+
+## Local Development & Verification
 
 ```powershell
+Set-Location D:\Projects\disputeiq\diq-web
 npm install
-npm run lint
 npm run format:check
+npm run lint
 npm run typecheck
 npm run test
 npm run build
 ```
+
+Run standalone UI (`npm run dev` on `http://localhost:5173`, automatically falls back to deterministic local seed data if no gateway is running) or via the full Docker/Kubernetes stack in [`diq-infra`](https://github.com/disputeiq-io/diq-infra).

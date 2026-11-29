@@ -147,6 +147,13 @@ body {
   font-size: 0.8125rem;
 }
 
+textarea,
+textarea.diq-input {
+  resize: vertical;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .diq-btn {
   padding: 0.45rem 0.85rem;
   border-radius: 6px;
@@ -227,6 +234,55 @@ body {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 0.55rem;
+}
+
+.diq-queue-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  min-height: calc(100vh - (var(--diq-main-pad-y) * 2));
+}
+
+.diq-table-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.diq-table-scroll {
+  max-height: clamp(260px, 48vh, 640px);
+  overflow: auto;
+  position: relative;
+}
+
+.diq-table-scroll thead th {
+  position: sticky;
+  top: 0;
+  background-color: var(--diq-surface);
+  z-index: 2;
+  box-shadow: inset 0 -1px 0 var(--diq-border);
+}
+
+.diq-table-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border-top: 1px solid var(--diq-border);
+  background-color: var(--diq-bg);
+  font-size: 0.75rem;
+  color: var(--diq-muted);
+}
+
+.diq-queue-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin-top: auto;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.06);
 }
 
 /* Narrow / Tablet (< 960px) */

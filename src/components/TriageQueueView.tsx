@@ -1,3 +1,5 @@
+import { type UIEvent, useEffect, useState } from 'react';
+
 import type { DisputeCase, DisputeState, WorkspaceSection } from '../types/dispute';
 
 interface StatusMeta {
@@ -39,6 +41,9 @@ export interface TriageQueueViewProps {
   readonly searchTerm: string;
   readonly evidenceCount: number;
   readonly outboxCount: number;
+  readonly pageSize?: number;
+  readonly hasMoreServerRows?: boolean;
+  readonly onLoadMore?: () => void;
   readonly onSearchChange: (value: string) => void;
   readonly onStateFilterChange: (value: 'ALL' | DisputeState) => void;
   readonly onSelectCase: (caseId: string) => void;
@@ -65,11 +70,43 @@ export function TriageQueueView({
   searchTerm,
   evidenceCount,
   outboxCount,
+  pageSize = 20,
+  hasMoreServerRows = false,
+  onLoadMore,
   onSearchChange,
   onStateFilterChange,
   onSelectCase,
   onNavigateSection,
 }: TriageQueueViewProps) {
+  const [visibleCount, setVisibleCount] = useState(pageSize);
+
+  useEffect(() => {
+    setVisibleCount(pageSize);
+  }, [tenantName, stateFilter, searchTerm, pageSize]);
+
+  const visibleDisputes = filteredDisputes.slice(0, visibleCount);
+  const hasMore = visibleCount < filteredDisputes.length || hasMoreServerRows;
+
+  function loadNextBatch() {
+    if (visibleCount < filteredDisputes.length) {
+      setVisibleCount((prev) => Math.min(prev + pageSize, filteredDisputes.length));
+      return;
+    }
+    if (hasMoreServerRows && onLoadMore) {
+      onLoadMore();
+    }
+  }
+
+  function handleTableScroll(event: UIEvent<HTMLDivElement>) {
+    if (!hasMore) {
+      return;
+    }
+    const el = event.currentTarget;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight <= 72) {
+      loadNextBatch();
+    }
+  }
+
   const needsReviewCount = tenantDisputes.filter(
     (d) => d.state === 'AWAITING_REVIEW' || d.state === 'AI_TRIAGE',
   ).length;
@@ -81,7 +118,7 @@ export function TriageQueueView({
     .reduce((sum, d) => sum + d.amountCents, 0);
 
   return (
-    <section aria-labelledby="queue-heading" style={{ display: 'grid', gap: '0.875rem' }}>
+    <section aria-labelledby="queue-heading" className="diq-queue-shell">
       <div
         style={{
           display: 'flex',
@@ -193,119 +230,136 @@ export function TriageQueueView({
         </div>
       </div>
 
-      <div className="diq-card" style={{ padding: 0, overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84375rem' }}>
-          <thead>
-            <tr style={{ borderBottom: '1px solid var(--diq-border)', textAlign: 'left' }}>
-              <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
-                Reference
-              </th>
-              <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
-                Merchant
-              </th>
-              <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
-                Reason Code
-              </th>
-              <th scope="col" style={{ padding: '0.6rem 0.75rem', textAlign: 'right' }}>
-                Amount
-              </th>
-              <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
-                Deadline
-              </th>
-              <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
-                Status
-              </th>
-              <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
-                Action
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredDisputes.map((item) => {
-              const meta = STATUS_META[item.state];
-              const isSelected = selectedDispute?.id === item.id;
-              return (
-                <tr
-                  key={item.id}
-                  style={{
-                    borderBottom: '1px solid var(--diq-border)',
-                    backgroundColor: isSelected ? 'rgba(37, 99, 235, 0.08)' : 'transparent',
-                  }}
-                >
-                  <td style={{ padding: '0.6rem 0.75rem', fontFamily: 'monospace' }}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSelectCase(item.id);
-                      }}
-                      style={{
-                        border: 'none',
-                        background: 'none',
-                        padding: 0,
-                        font: 'inherit',
-                        color: 'inherit',
-                        fontWeight: isSelected ? 700 : 500,
-                        textDecoration: isSelected ? 'underline' : 'none',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {item.externalReference}
-                    </button>
-                  </td>
-                  <td style={{ padding: '0.6rem 0.75rem' }}>{item.merchantName}</td>
-                  <td style={{ padding: '0.6rem 0.75rem', color: 'var(--diq-muted)' }}>
-                    {item.reasonCode}
-                  </td>
-                  <td
+      <div className="diq-card diq-table-card">
+        <div className="diq-table-scroll" onScroll={handleTableScroll}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84375rem' }}>
+            <thead>
+              <tr style={{ borderBottom: '1px solid var(--diq-border)', textAlign: 'left' }}>
+                <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
+                  Reference
+                </th>
+                <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
+                  Merchant
+                </th>
+                <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
+                  Reason Code
+                </th>
+                <th scope="col" style={{ padding: '0.6rem 0.75rem', textAlign: 'right' }}>
+                  Amount
+                </th>
+                <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
+                  Deadline
+                </th>
+                <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
+                  Status
+                </th>
+                <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
+                  Action
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleDisputes.map((item) => {
+                const meta = STATUS_META[item.state];
+                const isSelected = selectedDispute?.id === item.id;
+                return (
+                  <tr
+                    key={item.id}
                     style={{
-                      padding: '0.6rem 0.75rem',
-                      textAlign: 'right',
-                      fontVariantNumeric: 'tabular-nums',
+                      borderBottom: '1px solid var(--diq-border)',
+                      backgroundColor: isSelected ? 'rgba(37, 99, 235, 0.08)' : 'transparent',
                     }}
                   >
-                    {formatCurrency(item.amountCents, item.currency)}
-                  </td>
-                  <td style={{ padding: '0.6rem 0.75rem', fontVariantNumeric: 'tabular-nums' }}>
-                    {formatDate(item.responseDeadline)}
-                  </td>
-                  <td style={{ padding: '0.6rem 0.75rem' }}>
-                    <span className="diq-pill" style={{ whiteSpace: 'nowrap' }}>
-                      <span aria-hidden="true">{meta.symbol}</span> {meta.label}
-                    </span>
-                  </td>
-                  <td style={{ padding: '0.6rem 0.75rem' }}>
-                    <button
-                      type="button"
-                      className="diq-btn"
-                      style={{ padding: '0.25rem 0.6rem', fontSize: '0.75rem' }}
-                      onClick={() => {
-                        onSelectCase(item.id);
-                        onNavigateSection('ai-triage');
+                    <td style={{ padding: '0.6rem 0.75rem', fontFamily: 'monospace' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectCase(item.id);
+                        }}
+                        style={{
+                          border: 'none',
+                          background: 'none',
+                          padding: 0,
+                          font: 'inherit',
+                          color: 'inherit',
+                          fontWeight: isSelected ? 700 : 500,
+                          textDecoration: isSelected ? 'underline' : 'none',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {item.externalReference}
+                      </button>
+                    </td>
+                    <td style={{ padding: '0.6rem 0.75rem' }}>{item.merchantName}</td>
+                    <td style={{ padding: '0.6rem 0.75rem', color: 'var(--diq-muted)' }}>
+                      {item.reasonCode}
+                    </td>
+                    <td
+                      style={{
+                        padding: '0.6rem 0.75rem',
+                        textAlign: 'right',
+                        fontVariantNumeric: 'tabular-nums',
                       }}
                     >
-                      Review Case
-                    </button>
+                      {formatCurrency(item.amountCents, item.currency)}
+                    </td>
+                    <td style={{ padding: '0.6rem 0.75rem', fontVariantNumeric: 'tabular-nums' }}>
+                      {formatDate(item.responseDeadline)}
+                    </td>
+                    <td style={{ padding: '0.6rem 0.75rem' }}>
+                      <span className="diq-pill" style={{ whiteSpace: 'nowrap' }}>
+                        <span aria-hidden="true">{meta.symbol}</span> {meta.label}
+                      </span>
+                    </td>
+                    <td style={{ padding: '0.6rem 0.75rem' }}>
+                      <button
+                        type="button"
+                        className="diq-btn"
+                        style={{ padding: '0.25rem 0.6rem', fontSize: '0.75rem' }}
+                        onClick={() => {
+                          onSelectCase(item.id);
+                          onNavigateSection('ai-triage');
+                        }}
+                      >
+                        Review Case
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {visibleDisputes.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={7}
+                    style={{ padding: '1rem', textAlign: 'center', color: 'var(--diq-muted)' }}
+                  >
+                    No disputes match the active filter.
                   </td>
                 </tr>
-              );
-            })}
-            {filteredDisputes.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={7}
-                  style={{ padding: '1rem', textAlign: 'center', color: 'var(--diq-muted)' }}
-                >
-                  No disputes match the active filter.
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+        <div className="diq-table-footer">
+          <span>
+            Showing {String(visibleDisputes.length)} of {String(filteredDisputes.length)} cases
+          </span>
+          {hasMore ? (
+            <button
+              type="button"
+              className="diq-btn"
+              style={{ padding: '0.2rem 0.55rem', fontSize: '0.75rem' }}
+              onClick={loadNextBatch}
+            >
+              Load More Cases
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {selectedDispute ? (
         <div
-          className="diq-card"
+          className="diq-card diq-queue-footer"
           style={{
             display: 'flex',
             flexWrap: 'wrap',
