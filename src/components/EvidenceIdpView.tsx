@@ -112,14 +112,7 @@ export function EvidenceIdpView({
         </button>
       </div>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(300px, 1fr) minmax(320px, 1.15fr)',
-          gap: '1rem',
-          alignItems: 'start',
-        }}
-      >
+      <div className="diq-split-2">
         <form
           onSubmit={handleExtractSubmit}
           className="diq-card"
@@ -149,7 +142,7 @@ export function EvidenceIdpView({
             </select>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.625rem' }}>
+          <div className="diq-grid-2">
             <div>
               <label
                 htmlFor="doc-type"

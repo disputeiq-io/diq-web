@@ -116,12 +116,12 @@ export function PolicyRulebookView({
         <form
           onSubmit={handleIngestSubmit}
           className="diq-card"
-          style={{ display: 'grid', gap: '0.65rem', maxWidth: 760 }}
+          style={{ display: 'grid', gap: '0.65rem' }}
         >
           <h3 style={{ fontSize: '0.9375rem', fontWeight: 600, margin: 0 }}>
             Ingest Tenant Playbook Rule (PII-Scrubbed &amp; Embedded)
           </h3>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.625rem' }}>
+          <div className="diq-grid-2">
             <div>
               <label
                 htmlFor="new-rule-code"
@@ -285,7 +285,7 @@ export function PolicyRulebookView({
         </form>
       </div>
 
-      <div style={{ display: 'grid', gap: '0.625rem' }}>
+      <div className="diq-rulebook-grid">
         {knowledgeChunks.map((chunk) => (
           <article key={chunk.id} className="diq-card" style={{ padding: '0.8rem 0.95rem' }}>
             <div

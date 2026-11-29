@@ -275,4 +275,24 @@ describe('App multi-view sidebar workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: /\+ Ingest Tenant Playbook/i }));
     expect(screen.getByRole('button', { name: 'Ingest Tenant Policy Chunk' })).toBeInTheDocument();
   });
+
+  it('uses fluid responsive shell classes without fixed max-width caps across views', () => {
+    const { container } = render(<App />);
+
+    const shell = container.querySelector('.diq-app-shell');
+    expect(shell).not.toBeNull();
+
+    const sidebar = container.querySelector('aside.diq-sidebar');
+    expect(sidebar).not.toBeNull();
+
+    const main = container.querySelector<HTMLElement>('main.diq-main');
+    expect(main).not.toBeNull();
+    expect(main?.style.maxWidth).toBe('');
+
+    fireEvent.click(screen.getByRole('button', { name: /File Dispute/i }));
+    const fileHeading = screen.getByRole('heading', { name: /File Dispute/i });
+    const fileSection = fileHeading.closest('section');
+    expect(fileSection).not.toBeNull();
+    expect(fileSection?.style.maxWidth).toBe('');
+  });
 });

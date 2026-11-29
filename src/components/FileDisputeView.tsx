@@ -74,7 +74,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
   }
 
   return (
-    <section aria-labelledby="file-heading" style={{ display: 'grid', gap: '1rem', maxWidth: 720 }}>
+    <section aria-labelledby="file-heading" style={{ display: 'grid', gap: '1rem' }}>
       <div>
         <h2 id="file-heading" style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}>
           File Dispute — {tenantName}
@@ -101,7 +101,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
         <select
           id="preset-select"
           className="diq-select"
-          style={{ flex: '1 1 280px', maxWidth: 420 }}
+          style={{ flex: '1 1 300px' }}
           value={selectedPresetIdx}
           onChange={(e) => {
             handleApplyPreset(e.target.value);
@@ -121,7 +121,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
         className="diq-card"
         style={{ display: 'grid', gap: '0.875rem' }}
       >
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+        <div className="diq-grid-2">
           <div>
             <label
               htmlFor="ext-ref"
@@ -160,7 +160,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+        <div className="diq-grid-2">
           <div>
             <label
               htmlFor="reason-code"

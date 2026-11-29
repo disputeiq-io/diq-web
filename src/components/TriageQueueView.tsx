@@ -110,13 +110,7 @@ export function TriageQueueView({
         </button>
       </div>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
-          gap: '0.625rem',
-        }}
-      >
+      <div className="diq-kpi-grid">
         <div className="diq-card" style={{ padding: '0.65rem 0.85rem' }}>
           <div style={{ fontSize: '0.72rem', color: 'var(--diq-muted)' }}>Active Cases</div>
           <div
@@ -189,7 +183,7 @@ export function TriageQueueView({
             id="queue-search"
             type="search"
             className="diq-input"
-            style={{ width: 240 }}
+            style={{ width: 'clamp(220px, 22vw, 420px)', maxWidth: '100%' }}
             value={searchTerm}
             onChange={(e) => {
               onSearchChange(e.target.value);

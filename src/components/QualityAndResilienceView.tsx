@@ -338,13 +338,7 @@ export function QualityAndResilienceView({
                 </span>
               </div>
 
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(2, minmax(140px, 1fr))',
-                  gap: '0.45rem',
-                }}
-              >
+              <div className="diq-storm-metrics">
                 <div>
                   Total HTTP Attempts: <strong>{String(stormReport.totalAttempts)}</strong>
                 </div>

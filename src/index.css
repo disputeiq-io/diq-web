@@ -6,10 +6,31 @@
   --diq-text: #18181b;
   --diq-muted: #52525b;
   --diq-accent: #1d4ed8;
+  --diq-sidebar-width: 268px;
+  --diq-main-pad-y: 1.25rem;
+  --diq-main-pad-x: 1.5rem;
+  --diq-gap: 0.875rem;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  min-height: 100vh;
+  margin: 0;
+}
+
+html {
+  font-size: 16px;
 }
 
 body {
-  margin: 0;
   font-family:
     'Geist Sans',
     system-ui,
@@ -17,6 +38,42 @@ body {
     sans-serif;
   background-color: var(--diq-bg);
   color: var(--diq-text);
+  overflow-x: clip;
+}
+
+.diq-app-shell {
+  display: flex;
+  width: 100%;
+  min-height: 100vh;
+  align-items: stretch;
+}
+
+.diq-sidebar {
+  width: var(--diq-sidebar-width);
+  flex-shrink: 0;
+  border-right: 1px solid var(--diq-border);
+  background-color: var(--diq-surface);
+  padding: 1.25rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+
+.diq-sidebar-nav {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.diq-main {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  padding: var(--diq-main-pad-y) var(--diq-main-pad-x);
 }
 
 .diq-card {
@@ -24,6 +81,7 @@ body {
   border-radius: 8px;
   background-color: var(--diq-surface);
   padding: 1rem;
+  min-width: 0;
 }
 
 .diq-tabs {
@@ -119,4 +177,143 @@ body {
   color: var(--diq-muted);
   margin: 0.5rem 0 0.2rem;
   padding: 0 0.25rem;
+}
+
+.diq-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.75rem;
+}
+
+.diq-split-2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.diq-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.75rem;
+}
+
+.diq-rulebook-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.diq-triage-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.875rem;
+  align-items: start;
+}
+
+.diq-copilot-log {
+  border: 1px solid var(--diq-border);
+  border-radius: 6px;
+  background-color: var(--diq-bg);
+  padding: 0.75rem;
+  max-height: clamp(280px, 50vh, 720px);
+  overflow-y: auto;
+  display: grid;
+  gap: 0.625rem;
+}
+
+.diq-storm-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.55rem;
+}
+
+/* Narrow / Tablet (< 960px) */
+@media (max-width: 959px) {
+  .diq-app-shell {
+    flex-direction: column;
+  }
+
+  .diq-sidebar {
+    width: 100%;
+    position: static;
+    height: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--diq-border);
+    padding: 1rem;
+  }
+
+  .diq-sidebar-nav {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  }
+
+  .diq-split-2,
+  .diq-triage-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Laptop / Desktop (960px - 1599px) */
+@media (min-width: 960px) and (max-width: 1599px) {
+  html {
+    font-size: 15px;
+  }
+
+  :root {
+    --diq-sidebar-width: 264px;
+    --diq-main-pad-y: 1.25rem;
+    --diq-main-pad-x: 1.5rem;
+  }
+}
+
+/* Full HD (>= 1600px, covers 1920x1080) */
+@media (min-width: 1600px) {
+  html {
+    font-size: 16px;
+  }
+
+  :root {
+    --diq-sidebar-width: 292px;
+    --diq-main-pad-y: 1.5rem;
+    --diq-main-pad-x: 2rem;
+  }
+
+  .diq-rulebook-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 2K / WQXGA (>= 2300px, covers 2560x1440 and 2560x1600) */
+@media (min-width: 2300px) {
+  html {
+    font-size: 17.5px;
+  }
+
+  :root {
+    --diq-sidebar-width: 328px;
+    --diq-main-pad-y: 1.75rem;
+    --diq-main-pad-x: 2.5rem;
+  }
+
+  .diq-triage-layout {
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  }
+}
+
+/* 4K UHD (>= 3200px, covers 3840x2160) */
+@media (min-width: 3200px) {
+  html {
+    font-size: 20px;
+  }
+
+  :root {
+    --diq-sidebar-width: 380px;
+    --diq-main-pad-y: 2rem;
+    --diq-main-pad-x: 3rem;
+  }
+
+  .diq-rulebook-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }

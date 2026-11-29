@@ -122,18 +122,7 @@ export function CaseCopilotPanel({
             ))}
           </div>
 
-          <div
-            style={{
-              border: '1px solid var(--diq-border)',
-              borderRadius: 6,
-              backgroundColor: 'var(--diq-bg)',
-              padding: '0.75rem',
-              maxHeight: 280,
-              overflowY: 'auto',
-              display: 'grid',
-              gap: '0.625rem',
-            }}
-          >
+          <div className="diq-copilot-log">
             {messages.length === 0 ? (
               <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--diq-muted)' }}>
                 Click a quick prompt above or ask a question about{' '}

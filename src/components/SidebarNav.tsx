@@ -149,21 +149,7 @@ export function SidebarNav({
   );
 
   return (
-    <aside
-      aria-label="Workspace Sidebar"
-      style={{
-        width: 272,
-        flexShrink: 0,
-        borderRight: '1px solid var(--diq-border)',
-        backgroundColor: 'var(--diq-surface)',
-        padding: '1.25rem 1rem',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '1rem',
-        minHeight: '100vh',
-        boxSizing: 'border-box',
-      }}
-    >
+    <aside aria-label="Workspace Sidebar" className="diq-sidebar">
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h1 style={{ fontSize: '1.1875rem', fontWeight: 700, margin: 0 }}>{serviceName}</h1>
@@ -280,10 +266,7 @@ export function SidebarNav({
         </div>
       </div>
 
-      <nav
-        aria-label="Primary Workspace Navigation"
-        style={{ display: 'grid', gap: '0.5rem', marginTop: '0.25rem' }}
-      >
+      <nav aria-label="Primary Workspace Navigation" className="diq-sidebar-nav">
         {renderNavGroup('Case Workspace', caseNavItems)}
         {renderNavGroup('Platform', platformNavItems)}
       </nav>

@@ -1695,7 +1695,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   const tenantDlqItems = dlqItems.filter((item) => item.tenantId === activeSession.tenantId);
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', alignItems: 'stretch' }}>
+    <div className="diq-app-shell">
       <SidebarNav
         serviceName={serviceName}
         activeSection={activeSection}
@@ -1719,7 +1719,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         }}
       />
 
-      <main style={{ flex: 1, padding: '1.5rem 2rem', maxWidth: 1200, minWidth: 0 }}>
+      <main className="diq-main">
         {transitionError !== null ? (
           <div
             role="alert"
