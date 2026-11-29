@@ -240,18 +240,22 @@ textarea.diq-input {
   display: flex;
   flex-direction: column;
   gap: 0.875rem;
-  min-height: calc(100vh - (var(--diq-main-pad-y) * 2));
+  height: calc(100vh - (var(--diq-main-pad-y) * 2));
+  min-height: 520px;
 }
 
 .diq-table-card {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 0;
   overflow: hidden;
 }
 
 .diq-table-scroll {
-  max-height: clamp(260px, 48vh, 640px);
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
   position: relative;
 }
@@ -281,7 +285,7 @@ textarea.diq-input {
   position: sticky;
   bottom: 0;
   z-index: 3;
-  margin-top: auto;
+  flex-shrink: 0;
   box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.06);
 }
 
@@ -307,6 +311,15 @@ textarea.diq-input {
   .diq-split-2,
   .diq-triage-layout {
     grid-template-columns: 1fr;
+  }
+
+  .diq-queue-shell {
+    height: auto;
+    min-height: auto;
+  }
+
+  .diq-table-scroll {
+    max-height: 55vh;
   }
 }
 

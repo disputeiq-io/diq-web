@@ -335,6 +335,7 @@ describe('App multi-view sidebar workspace', () => {
     const scrollBox = container.querySelector<HTMLElement>('.diq-table-scroll');
     expect(scrollBox).not.toBeNull();
     expect(container.querySelector('.diq-queue-footer')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /Load More/i })).not.toBeInTheDocument();
     expect(screen.getByText('Showing 10 of 35 cases')).toBeInTheDocument();
 
     if (scrollBox) {
@@ -345,7 +346,11 @@ describe('App multi-view sidebar workspace', () => {
     }
     expect(screen.getByText('Showing 20 of 35 cases')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Load More Cases' }));
+    if (scrollBox) {
+      Object.defineProperty(scrollBox, 'scrollHeight', { value: 1600, configurable: true });
+      Object.defineProperty(scrollBox, 'scrollTop', { value: 1150, configurable: true });
+      fireEvent.scroll(scrollBox);
+    }
     expect(screen.getByText('Showing 30 of 35 cases')).toBeInTheDocument();
   });
 });

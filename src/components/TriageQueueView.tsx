@@ -1,4 +1,4 @@
-import { type UIEvent, useEffect, useState } from 'react';
+import { type UIEvent, useEffect, useRef, useState } from 'react';
 
 import type { DisputeCase, DisputeState, WorkspaceSection } from '../types/dispute';
 
@@ -79,6 +79,7 @@ export function TriageQueueView({
   onNavigateSection,
 }: TriageQueueViewProps) {
   const [visibleCount, setVisibleCount] = useState(pageSize);
+  const scrollBoxRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setVisibleCount(pageSize);
@@ -86,6 +87,20 @@ export function TriageQueueView({
 
   const visibleDisputes = filteredDisputes.slice(0, visibleCount);
   const hasMore = visibleCount < filteredDisputes.length || hasMoreServerRows;
+
+  useEffect(() => {
+    const el = scrollBoxRef.current;
+    if (!el || el.clientHeight <= 0 || !hasMore) {
+      return;
+    }
+    if (el.scrollHeight <= el.clientHeight + 24) {
+      if (visibleCount < filteredDisputes.length) {
+        setVisibleCount((prev) => Math.min(prev + pageSize, filteredDisputes.length));
+      } else if (hasMoreServerRows && onLoadMore) {
+        onLoadMore();
+      }
+    }
+  }, [visibleCount, filteredDisputes.length, pageSize, hasMore, hasMoreServerRows, onLoadMore]);
 
   function loadNextBatch() {
     if (visibleCount < filteredDisputes.length) {
@@ -231,7 +246,7 @@ export function TriageQueueView({
       </div>
 
       <div className="diq-card diq-table-card">
-        <div className="diq-table-scroll" onScroll={handleTableScroll}>
+        <div ref={scrollBoxRef} className="diq-table-scroll" onScroll={handleTableScroll}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84375rem' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--diq-border)', textAlign: 'left' }}>
@@ -344,16 +359,7 @@ export function TriageQueueView({
           <span>
             Showing {String(visibleDisputes.length)} of {String(filteredDisputes.length)} cases
           </span>
-          {hasMore ? (
-            <button
-              type="button"
-              className="diq-btn"
-              style={{ padding: '0.2rem 0.55rem', fontSize: '0.75rem' }}
-              onClick={loadNextBatch}
-            >
-              Load More Cases
-            </button>
-          ) : null}
+          {hasMore ? <span>Scroll down to load more</span> : null}
         </div>
       </div>
 
