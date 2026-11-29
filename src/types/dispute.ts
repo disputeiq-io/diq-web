@@ -13,7 +13,13 @@ export type DocumentType =
   'RECEIPT' | 'TRACKING' | 'TERMS_OF_SERVICE' | 'MERCHANT_REBUTTAL' | 'CARDHOLDER_STATEMENT';
 
 export type WorkspaceSection =
-  'queue' | 'file-dispute' | 'evidence-idp' | 'events-dlq' | 'ai-triage' | 'evals-resilience';
+  | 'queue'
+  | 'file-dispute'
+  | 'evidence-idp'
+  | 'events-dlq'
+  | 'ai-triage'
+  | 'policy-rulebook'
+  | 'evals-resilience';
 
 export type SseConnectionState = 'connecting' | 'connected' | 'local-only';
 

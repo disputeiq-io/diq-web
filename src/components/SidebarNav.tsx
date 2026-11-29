@@ -47,17 +47,17 @@ export function SidebarNav({
   onSelectTenant,
   onSelectCase,
 }: SidebarNavProps) {
-  const navItems: readonly NavItemConfig[] = [
+  const caseNavItems: readonly NavItemConfig[] = [
     {
       id: 'queue',
       label: 'Triage Queue',
-      subtitle: 'Filter & advance cases',
+      subtitle: 'Filter & select cases',
       badge: String(tenantDisputes.length),
     },
     {
       id: 'file-dispute',
       label: 'File Dispute',
-      subtitle: '5 one-click presets',
+      subtitle: 'Intake & presets',
       badge: 'New',
     },
     {
@@ -74,8 +74,17 @@ export function SidebarNav({
     },
     {
       id: 'ai-triage',
-      label: 'Policy RAG & AI Triage',
-      subtitle: 'Hybrid RRF & Copilot',
+      label: 'AI Triage & Copilot',
+      subtitle: 'Draft review & Copilot',
+      badge: 'AI',
+    },
+  ];
+
+  const platformNavItems: readonly NavItemConfig[] = [
+    {
+      id: 'policy-rulebook',
+      label: 'Policy Rulebook',
+      subtitle: 'Hybrid RAG & playbooks',
       badge: `${String(knowledgeCount)} Rules`,
     },
     {
@@ -85,6 +94,59 @@ export function SidebarNav({
       badge: 'Lab',
     },
   ];
+
+  const renderNavGroup = (groupTitle: string, items: readonly NavItemConfig[]) => (
+    <div style={{ display: 'grid', gap: '0.25rem' }}>
+      <div className="diq-nav-group-label">{groupTitle}</div>
+      {items.map((item) => {
+        const isCurrent = activeSection === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            aria-current={isCurrent ? 'page' : undefined}
+            onClick={() => {
+              onSelectSection(item.id);
+            }}
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              width: '100%',
+              textAlign: 'left',
+              padding: '0.5rem 0.65rem',
+              borderRadius: 6,
+              border: isCurrent ? '1px solid var(--diq-accent)' : '1px solid transparent',
+              backgroundColor: isCurrent ? 'rgba(37, 99, 235, 0.12)' : 'transparent',
+              color: 'var(--diq-text)',
+              cursor: 'pointer',
+            }}
+          >
+            <div>
+              <div style={{ fontSize: '0.84375rem', fontWeight: isCurrent ? 600 : 500 }}>
+                {item.label}
+              </div>
+              <div style={{ fontSize: '0.71875rem', color: 'var(--diq-muted)' }}>
+                {item.subtitle}
+              </div>
+            </div>
+            <span
+              style={{
+                fontSize: '0.6875rem',
+                padding: '0.125rem 0.45rem',
+                borderRadius: 999,
+                border: '1px solid var(--diq-border)',
+                backgroundColor: 'var(--diq-bg)',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {item.badge}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
     <aside
@@ -220,55 +282,10 @@ export function SidebarNav({
 
       <nav
         aria-label="Primary Workspace Navigation"
-        style={{ display: 'grid', gap: '0.375rem', marginTop: '0.25rem' }}
+        style={{ display: 'grid', gap: '0.5rem', marginTop: '0.25rem' }}
       >
-        {navItems.map((item) => {
-          const isCurrent = activeSection === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              aria-current={isCurrent ? 'page' : undefined}
-              onClick={() => {
-                onSelectSection(item.id);
-              }}
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                width: '100%',
-                textAlign: 'left',
-                padding: '0.55rem 0.65rem',
-                borderRadius: 6,
-                border: isCurrent ? '1px solid var(--diq-accent)' : '1px solid transparent',
-                backgroundColor: isCurrent ? 'rgba(37, 99, 235, 0.12)' : 'transparent',
-                color: 'var(--diq-text)',
-                cursor: 'pointer',
-              }}
-            >
-              <div>
-                <div style={{ fontSize: '0.84375rem', fontWeight: isCurrent ? 600 : 500 }}>
-                  {item.label}
-                </div>
-                <div style={{ fontSize: '0.71875rem', color: 'var(--diq-muted)' }}>
-                  {item.subtitle}
-                </div>
-              </div>
-              <span
-                style={{
-                  fontSize: '0.6875rem',
-                  padding: '0.125rem 0.45rem',
-                  borderRadius: 999,
-                  border: '1px solid var(--diq-border)',
-                  backgroundColor: 'var(--diq-bg)',
-                  fontVariantNumeric: 'tabular-nums',
-                }}
-              >
-                {item.badge}
-              </span>
-            </button>
-          );
-        })}
+        {renderNavGroup('Case Workspace', caseNavItems)}
+        {renderNavGroup('Platform', platformNavItems)}
       </nav>
 
       {selectedDispute ? (

@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { App } from './App';
-import { PolicyRagAndAiView } from './components/PolicyRagAndAiView';
+import { PolicyRulebookView } from './components/PolicyRulebookView';
 
 describe('App multi-view sidebar workspace', () => {
   it('renders active tenant queue and mTLS status in sidebar shell', () => {
@@ -50,21 +50,27 @@ describe('App multi-view sidebar workspace', () => {
     render(<App />);
 
     fireEvent.click(screen.getByRole('button', { name: /Evidence IDP Lab/i }));
+    expect(screen.getByLabelText('Load Sample Document')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Load Sample Receipt' }));
     fireEvent.click(screen.getByRole('button', { name: 'Extract & Redact Evidence' }));
 
     expect(screen.getAllByText(/\*\*\*\*-\*\*\*\*-\*\*\*\*-1111/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/4111-1111-1111-1111/)).not.toBeInTheDocument();
+    expect(screen.getAllByText('Show Redacted Text').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('button', { name: /Events & DLQ/i }));
+    expect(screen.getByRole('tab', { name: /Live Timeline/i })).toBeInTheDocument();
     expect(
       screen.getByText(/Extracted RECEIPT \(sample-receipt\.txt\) · Masked 1 PAN\(s\)/),
     ).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('tab', { name: /Dead Letter Queue/i }));
+    expect(screen.getByLabelText('Simulate Failure')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Simulate DLQ Failure' }));
     expect(screen.getByText(/document\.evidence\.extracted\.v1\.dlq/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Replay DLQ' }));
+    fireEvent.click(screen.getByRole('tab', { name: /Live Timeline/i }));
     expect(
       screen.getByText(
         /Replayed document\.evidence\.extracted\.v1 from document\.evidence\.extracted\.v1\.dlq/,
@@ -72,15 +78,15 @@ describe('App multi-view sidebar workspace', () => {
     ).toBeInTheDocument();
   });
 
-  it('navigates to Policy RAG & AI Triage view and runs LangGraph4j triage with citations', () => {
+  it('navigates to AI Triage & Copilot view and runs LangGraph4j triage', () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Policy RAG & AI Triage/i }));
-    expect(screen.getAllByText(/RULE-VISA-10\.4-CE30/).length).toBeGreaterThan(0);
-
+    fireEvent.click(screen.getByRole('button', { name: /AI Triage & Copilot/i }));
     fireEvent.click(screen.getByRole('button', { name: /Run LangGraph4j Triage/i }));
     expect(screen.getByText(/Decision: RECOMMEND_REPRESENTMENT/)).toBeInTheDocument();
     expect(screen.getByText(/Groundedness: 100%/)).toBeInTheDocument();
+    expect(screen.getByText(/Policy Citations/i)).toBeInTheDocument();
+    expect(screen.getByText(/LangGraph4j 6-Node Execution Trace/i)).toBeInTheDocument();
   });
 
   it('guards premature approval on pre-review cases and supports 1-click advance to AWAITING_REVIEW', () => {
@@ -89,7 +95,7 @@ describe('App multi-view sidebar workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'NET-ALPHA-9045' }));
     expect(screen.getByText(/Current State: FILED/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Policy RAG & AI Triage/i }));
+    fireEvent.click(screen.getByRole('button', { name: /AI Triage & Copilot/i }));
     expect(screen.getByRole('button', { name: 'Advance to Awaiting Review' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Advance to Awaiting Review' }));
@@ -102,7 +108,7 @@ describe('App multi-view sidebar workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'NET-ALPHA-9043' }));
     expect(screen.getByText(/Current State: EVIDENCE_COLLECTION/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Policy RAG & AI Triage/i }));
+    fireEvent.click(screen.getByRole('button', { name: /AI Triage & Copilot/i }));
     fireEvent.click(screen.getByRole('button', { name: /Run LangGraph4j Triage/i }));
 
     expect(screen.getByText(/Current State: AWAITING_REVIEW/)).toBeInTheDocument();
@@ -130,10 +136,11 @@ describe('App multi-view sidebar workspace', () => {
     ).toBeInTheDocument();
   });
 
-  it('answers follow-up questions in the Conversational Case Copilot (#2)', () => {
+  it('answers follow-up questions in the Conversational Case Copilot tab (#2)', () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Policy RAG & AI Triage/i }));
+    fireEvent.click(screen.getByRole('button', { name: /AI Triage & Copilot/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Case Copilot/i }));
     const copilotInput = screen.getByLabelText('Ask Case Copilot');
     fireEvent.change(copilotInput, {
       target: { value: 'What evidence is still missing under CE 3.0?' },
@@ -153,24 +160,25 @@ describe('App multi-view sidebar workspace', () => {
     expect(screen.getByText(/Live SSE alert dispatched for NET-ALPHA-9042/)).toBeInTheDocument();
   });
 
-  it('runs the Golden AI Eval Suite and Duplicate-Storm Resilience Lab (#4)', () => {
+  it('runs the Golden AI Eval Suite and Duplicate-Storm Resilience Lab tabs (#4)', () => {
     render(<App />);
 
     fireEvent.click(screen.getByRole('button', { name: /Quality & Resilience Lab/i }));
 
+    expect(screen.getByRole('tab', { name: /Golden AI Eval Gate/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Run Golden AI Eval Suite' }));
     expect(screen.getByText('Gate: PASSED')).toBeInTheDocument();
     expect(screen.getByText('EVAL-10.4-CE30-COMPLETE')).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('tab', { name: /Duplicate-Storm Lab/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Launch Duplicate Storm' }));
     expect(screen.getByText('ZERO DUPLICATES VERIFIED')).toBeInTheDocument();
     expect(screen.getByText(/Java 21 Virtual Threads:/)).toBeInTheDocument();
   });
 
-  it('renders PolicyRagAndAiView safely when knowledge chunks carry null RRF scores', () => {
+  it('renders PolicyRulebookView safely when knowledge chunks carry null RRF scores', () => {
     render(
-      <PolicyRagAndAiView
-        selectedDispute={undefined}
+      <PolicyRulebookView
         knowledgeChunks={[
           {
             id: 'kc-null-score',
@@ -187,17 +195,8 @@ describe('App multi-view sidebar workspace', () => {
             lexicalScore: null,
           },
         ]}
-        activeRecommendation={undefined}
-        isAdvancingCase={false}
-        analystFeedback={undefined}
-        copilotMessages={[]}
-        isCopilotStreaming={false}
         onSearchKnowledge={vi.fn()}
         onIngestKnowledge={vi.fn()}
-        onRunAgentTriage={vi.fn()}
-        onAdvanceToAwaitingReview={vi.fn()}
-        onSubmitHumanDecision={vi.fn()}
-        onSendCopilotQuestion={vi.fn()}
       />,
     );
 
@@ -205,5 +204,75 @@ describe('App multi-view sidebar workspace', () => {
       screen.getByText(/\[PLAYBOOK-NULL-SCORE\] Null RRF Score Chunks Regression Case/),
     ).toBeInTheDocument();
     expect(screen.queryByText(/RRF:/)).not.toBeInTheDocument();
+  });
+
+  it('groups sidebar into Case Workspace & Platform and scopes Case Lifecycle Stepper to case views', () => {
+    render(<App />);
+
+    expect(screen.getByText('Case Workspace')).toBeInTheDocument();
+    expect(screen.getByText('Platform')).toBeInTheDocument();
+
+    const rulebookButton = screen.getByRole('button', { name: /Policy Rulebook/i });
+    expect(rulebookButton).toBeInTheDocument();
+
+    // Queue is active by default — stepper should be hidden outside case-scoped views
+    expect(
+      screen.queryByRole('region', { name: 'Case Lifecycle Stepper' }),
+    ).not.toBeInTheDocument();
+
+    // File Dispute — stepper hidden
+    fireEvent.click(screen.getByRole('button', { name: /File Dispute/i }));
+    expect(
+      screen.queryByRole('region', { name: 'Case Lifecycle Stepper' }),
+    ).not.toBeInTheDocument();
+
+    // Policy Rulebook — stepper hidden
+    fireEvent.click(rulebookButton);
+    expect(
+      screen.queryByRole('region', { name: 'Case Lifecycle Stepper' }),
+    ).not.toBeInTheDocument();
+
+    // Quality & Resilience Lab — stepper hidden
+    fireEvent.click(screen.getByRole('button', { name: /Quality & Resilience/i }));
+    expect(
+      screen.queryByRole('region', { name: 'Case Lifecycle Stepper' }),
+    ).not.toBeInTheDocument();
+
+    // Case-scoped views — stepper visible
+    fireEvent.click(screen.getByRole('button', { name: /Evidence IDP/i }));
+    expect(screen.getByRole('region', { name: 'Case Lifecycle Stepper' })).toBeInTheDocument();
+  });
+
+  it('supports compact Queue status dropdown, Review Case action, and File Dispute preset dropdown', () => {
+    render(<App />);
+
+    const statusSelect = screen.getByLabelText('Filter by Status');
+    fireEvent.change(statusSelect, { target: { value: 'FILED' } });
+    expect(screen.getByRole('button', { name: 'NET-ALPHA-9045' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'NET-ALPHA-9042' })).not.toBeInTheDocument();
+
+    const reviewButtons = screen.getAllByRole('button', { name: 'Review Case' });
+    const firstReviewButton = reviewButtons[0];
+    expect(firstReviewButton).toBeDefined();
+    if (firstReviewButton) {
+      fireEvent.click(firstReviewButton);
+    }
+    expect(screen.getByRole('region', { name: 'Case Lifecycle Stepper' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /File Dispute/i }));
+    const presetSelect = screen.getByLabelText('Load Sample Preset');
+    fireEvent.change(presetSelect, { target: { value: '0' } });
+    expect(screen.getByLabelText<HTMLInputElement>('External Reference').value).toBeTruthy();
+  });
+
+  it('splits Policy Rulebook into its dedicated Platform view with collapsible playbook ingest', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Policy Rulebook/i }));
+    expect(screen.getByRole('button', { name: 'Search Rulebook' })).toBeInTheDocument();
+    expect(screen.getAllByText(/RULE-VISA-10\.4-CE30/).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /\+ Ingest Tenant Playbook/i }));
+    expect(screen.getByRole('button', { name: 'Ingest Tenant Policy Chunk' })).toBeInTheDocument();
   });
 });

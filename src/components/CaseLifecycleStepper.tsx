@@ -56,10 +56,10 @@ export function CaseLifecycleStepper({
         border: '1px solid var(--diq-border)',
         borderRadius: 8,
         backgroundColor: 'var(--diq-surface)',
-        padding: '0.875rem 1rem',
-        marginBottom: '1rem',
+        padding: '0.65rem 0.875rem',
+        marginBottom: '0.75rem',
         display: 'grid',
-        gap: '0.75rem',
+        gap: '0.5rem',
       }}
     >
       <div

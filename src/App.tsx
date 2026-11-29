@@ -1,14 +1,16 @@
-import { type SyntheticEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { CaseLifecycleStepper } from './components/CaseLifecycleStepper';
 import { EventBackboneView } from './components/EventBackboneView';
 import { EvidenceIdpView, type EvidenceSubmission } from './components/EvidenceIdpView';
-import { type PolicyIngestInput, PolicyRagAndAiView } from './components/PolicyRagAndAiView';
+import { FileDisputeView } from './components/FileDisputeView';
+import { PolicyRagAndAiView } from './components/PolicyRagAndAiView';
+import { type PolicyIngestInput, PolicyRulebookView } from './components/PolicyRulebookView';
 import { QualityAndResilienceView } from './components/QualityAndResilienceView';
 import { SidebarNav } from './components/SidebarNav';
+import { TriageQueueView } from './components/TriageQueueView';
 import { ViewErrorBoundary } from './components/ViewErrorBoundary';
 import {
-  DISPUTE_FILING_PRESETS,
   INITIAL_DISPUTES,
   SEED_AI_RECOMMENDATIONS,
   SEED_DLQ_ITEMS,
@@ -25,6 +27,7 @@ import type {
   AnalystFeedbackRecord,
   CaseOutboxEvent,
   CopilotMessage,
+  CreateDisputeRequest,
   DeadLetterMessage,
   DisputeCase,
   DisputeState,
@@ -44,24 +47,6 @@ import {
 } from './utils/disputeStateMachine';
 import { extractAndRedactLocally } from './utils/localRedactor';
 import { consumeSseStream } from './utils/sseStream';
-
-interface StatusMeta {
-  readonly label: string;
-  readonly symbol: string;
-  readonly nextState?: DisputeState;
-}
-
-const STATUS_META: Record<DisputeState, StatusMeta> = {
-  FILED: { label: 'Filed', symbol: '○', nextState: 'EVIDENCE_COLLECTION' },
-  EVIDENCE_COLLECTION: { label: 'Evidence Collection', symbol: '◔', nextState: 'AI_TRIAGE' },
-  AI_TRIAGE: { label: 'AI Triage', symbol: '◐', nextState: 'AWAITING_REVIEW' },
-  AWAITING_REVIEW: { label: 'Awaiting Review', symbol: '◈', nextState: 'RESPONDED' },
-  RESPONDED: { label: 'Responded', symbol: '●', nextState: 'WON' },
-  ACCEPTED_LIABILITY: { label: 'Accepted Liability', symbol: '◇' },
-  WON: { label: 'Won', symbol: '✓' },
-  LOST: { label: 'Lost', symbol: '✕' },
-  EXPIRED: { label: 'Expired', symbol: '!' },
-};
 
 const DEFAULT_SESSION: TenantSession = TENANT_SESSIONS[0] ?? {
   tenantId: '11111111-1111-1111-1111-111111111111',
@@ -284,10 +269,6 @@ function formatCurrency(amountCents: number, currency: string): string {
   }).format(amountCents / 100);
 }
 
-function formatDate(isoTimestamp: string): string {
-  return isoTimestamp.slice(0, 10);
-}
-
 function buildLocalTriageRecommendation(
   dispute: DisputeCase,
   docsCount: number,
@@ -418,14 +399,6 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
 
   const disputesRef = useRef(disputes);
   disputesRef.current = disputes;
-
-  const [externalReference, setExternalReference] = useState('');
-  const [cardNetwork, setCardNetwork] = useState('CARDNET_SYNTH');
-  const [reasonCode, setReasonCode] = useState('10.4-CARD-ABSENT-FRAUD');
-  const [amountCentsInput, setAmountCentsInput] = useState('25000');
-  const [merchantName, setMerchantName] = useState('');
-  const [cardholderClaim, setCardholderClaim] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
 
   const activeSession = useMemo(
     () => TENANT_SESSIONS.find((s) => s.tenantId === selectedTenantId) ?? DEFAULT_SESSION,
@@ -699,37 +672,20 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     };
   }, [activeSession.tenantId, backendMode, selectedDisputeId, isSelectedDisputePersisted]);
 
-  function handleFileDispute(event: SyntheticEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmedRef = externalReference.trim();
-    const trimmedMerchant = merchantName.trim();
-    const trimmedClaim = cardholderClaim.trim();
-    const parsedAmount = Number.parseInt(amountCentsInput, 10);
-
-    if (
-      !trimmedRef ||
-      !trimmedMerchant ||
-      !trimmedClaim ||
-      !Number.isFinite(parsedAmount) ||
-      parsedAmount <= 0
-    ) {
-      setFormError('All fields are required and amount must be positive.');
-      return;
-    }
-
+  function handleCreateDispute(request: CreateDisputeRequest) {
     const now = new Date();
     const deadline = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
     const optimisticId = crypto.randomUUID();
     const created: DisputeCase = {
       id: optimisticId,
       tenantId: activeSession.tenantId,
-      externalReference: trimmedRef,
-      cardNetwork,
-      reasonCode,
-      amountCents: parsedAmount,
-      currency: 'USD',
-      merchantName: trimmedMerchant,
-      cardholderClaim: trimmedClaim,
+      externalReference: request.externalReference,
+      cardNetwork: request.cardNetwork,
+      reasonCode: request.reasonCode,
+      amountCents: request.amountCents,
+      currency: request.currency,
+      merchantName: request.merchantName,
+      cardholderClaim: request.cardholderClaim,
       state: 'FILED',
       responseDeadline: deadline.toISOString(),
       createdAt: now.toISOString(),
@@ -744,16 +700,15 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         caseId: created.id,
         eventType: 'dispute.case.filed.v1',
         topic: 'dispute.case.filed.v1',
-        payloadJson: JSON.stringify({ externalReference: trimmedRef, amountCents: parsedAmount }),
+        payloadJson: JSON.stringify({
+          externalReference: request.externalReference,
+          amountCents: request.amountCents,
+        }),
         status: 'PENDING',
         createdAt: now.toISOString(),
       },
       ...prev,
     ]);
-    setExternalReference('');
-    setMerchantName('');
-    setCardholderClaim('');
-    setFormError(null);
     setActiveSection('queue');
 
     if (import.meta.env.MODE !== 'test') {
@@ -766,15 +721,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
             'Content-Type': 'application/json',
             'Idempotency-Key': crypto.randomUUID(),
           },
-          body: JSON.stringify({
-            externalReference: trimmedRef,
-            cardNetwork,
-            reasonCode,
-            amountCents: parsedAmount,
-            currency: 'USD',
-            merchantName: trimmedMerchant,
-            cardholderClaim: trimmedClaim,
-          }),
+          body: JSON.stringify(request),
         })
           .then(async (res) => {
             if (!res.ok) {
@@ -1845,7 +1792,10 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
           </div>
         ) : null}
 
-        {selectedDispute !== undefined && activeSection !== 'file-dispute' ? (
+        {selectedDispute !== undefined &&
+        (activeSection === 'evidence-idp' ||
+          activeSection === 'events-dlq' ||
+          activeSection === 'ai-triage') ? (
           <CaseLifecycleStepper
             dispute={selectedDispute}
             isAdvancing={isAdvancingCase}
@@ -1856,592 +1806,27 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
 
         <ViewErrorBoundary resetKey={`${activeSection}:${selectedDisputeId ?? 'none'}`}>
           {activeSection === 'queue' ? (
-            <section aria-labelledby="queue-heading" style={{ display: 'grid', gap: '1rem' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '0.75rem',
-                }}
-              >
-                <div>
-                  <h2
-                    id="queue-heading"
-                    style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}
-                  >
-                    Triage Queue — {activeSession.tenantName} ({filteredDisputes.length} /{' '}
-                    {tenantDisputes.length})
-                  </h2>
-                  <p
-                    style={{
-                      margin: '0.25rem 0 0',
-                      fontSize: '0.8125rem',
-                      color: 'var(--diq-muted)',
-                    }}
-                  >
-                    Select any dispute case to inspect or use the quick workspace buttons to jump
-                    directly to Evidence IDP, Event Backbone, or AI Triage.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveSection('file-dispute');
-                  }}
-                  style={{
-                    padding: '0.45rem 0.85rem',
-                    borderRadius: 6,
-                    border: 'none',
-                    backgroundColor: 'var(--diq-accent)',
-                    color: '#ffffff',
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                  }}
-                >
-                  + File New Dispute
-                </button>
-              </div>
-
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '0.75rem',
-                }}
-              >
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.375rem' }}>
-                  {(
-                    [
-                      'ALL',
-                      'FILED',
-                      'EVIDENCE_COLLECTION',
-                      'AI_TRIAGE',
-                      'AWAITING_REVIEW',
-                      'RESPONDED',
-                      'WON',
-                      'LOST',
-                    ] as const
-                  ).map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => {
-                        setStateFilter(st);
-                      }}
-                      style={{
-                        padding: '0.25rem 0.55rem',
-                        fontSize: '0.75rem',
-                        borderRadius: 999,
-                        border:
-                          stateFilter === st
-                            ? '1px solid var(--diq-accent)'
-                            : '1px solid var(--diq-border)',
-                        backgroundColor:
-                          stateFilter === st ? 'rgba(37, 99, 235, 0.12)' : 'var(--diq-surface)',
-                        color: 'var(--diq-text)',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {st}
-                    </button>
-                  ))}
-                </div>
-
-                <div>
-                  <label htmlFor="queue-search" style={{ fontSize: '0.75rem', marginRight: 6 }}>
-                    Search Queue
-                  </label>
-                  <input
-                    id="queue-search"
-                    type="search"
-                    value={searchTerm}
-                    onChange={(e) => {
-                      setSearchTerm(e.target.value);
-                    }}
-                    placeholder="Filter reference, merchant, reason..."
-                    style={{ padding: '0.35rem 0.6rem', borderRadius: 6, width: 230 }}
-                  />
-                </div>
-              </div>
-
-              <div
-                style={{
-                  border: '1px solid var(--diq-border)',
-                  borderRadius: 8,
-                  backgroundColor: 'var(--diq-surface)',
-                  overflowX: 'auto',
-                }}
-              >
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
-                  <thead>
-                    <tr style={{ borderBottom: '1px solid var(--diq-border)', textAlign: 'left' }}>
-                      <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
-                        Reference
-                      </th>
-                      <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
-                        Merchant
-                      </th>
-                      <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
-                        Reason Code
-                      </th>
-                      <th scope="col" style={{ padding: '0.625rem 0.75rem', textAlign: 'right' }}>
-                        Amount
-                      </th>
-                      <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
-                        Deadline
-                      </th>
-                      <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
-                        Status
-                      </th>
-                      <th scope="col" style={{ padding: '0.625rem 0.75rem' }}>
-                        Workspace Actions
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredDisputes.map((item) => {
-                      const meta = STATUS_META[item.state];
-                      const isSelected = selectedDispute?.id === item.id;
-                      return (
-                        <tr
-                          key={item.id}
-                          style={{
-                            borderBottom: '1px solid var(--diq-border)',
-                            backgroundColor: isSelected ? 'rgba(37, 99, 235, 0.08)' : 'transparent',
-                          }}
-                        >
-                          <td style={{ padding: '0.625rem 0.75rem', fontFamily: 'monospace' }}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedCaseId(item.id);
-                              }}
-                              style={{
-                                border: 'none',
-                                background: 'none',
-                                padding: 0,
-                                font: 'inherit',
-                                color: 'inherit',
-                                fontWeight: isSelected ? 700 : 500,
-                                textDecoration: isSelected ? 'underline' : 'none',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              {item.externalReference}
-                            </button>
-                          </td>
-                          <td style={{ padding: '0.625rem 0.75rem' }}>{item.merchantName}</td>
-                          <td style={{ padding: '0.625rem 0.75rem', color: 'var(--diq-muted)' }}>
-                            {item.reasonCode}
-                          </td>
-                          <td
-                            style={{
-                              padding: '0.625rem 0.75rem',
-                              textAlign: 'right',
-                              fontVariantNumeric: 'tabular-nums',
-                            }}
-                          >
-                            {formatCurrency(item.amountCents, item.currency)}
-                          </td>
-                          <td
-                            style={{
-                              padding: '0.625rem 0.75rem',
-                              fontVariantNumeric: 'tabular-nums',
-                            }}
-                          >
-                            {formatDate(item.responseDeadline)}
-                          </td>
-                          <td style={{ padding: '0.625rem 0.75rem' }}>
-                            <span
-                              style={{
-                                border: '1px solid var(--diq-border)',
-                                borderRadius: 6,
-                                padding: '0.125rem 0.5rem',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              <span aria-hidden="true">{meta.symbol}</span> {meta.label}
-                            </span>
-                          </td>
-                          <td style={{ padding: '0.625rem 0.75rem' }}>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedCaseId(item.id);
-                                  setActiveSection('evidence-idp');
-                                }}
-                                style={{
-                                  padding: '0.2rem 0.45rem',
-                                  fontSize: '0.75rem',
-                                  borderRadius: 4,
-                                  border: '1px solid var(--diq-border)',
-                                  backgroundColor: 'var(--diq-bg)',
-                                  color: 'var(--diq-text)',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                IDP Lab
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedCaseId(item.id);
-                                  setActiveSection('ai-triage');
-                                }}
-                                style={{
-                                  padding: '0.2rem 0.45rem',
-                                  fontSize: '0.75rem',
-                                  borderRadius: 4,
-                                  border: '1px solid var(--diq-border)',
-                                  backgroundColor: 'var(--diq-bg)',
-                                  color: 'var(--diq-text)',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                AI Triage
-                              </button>
-                              {meta.nextState !== undefined ? (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (meta.nextState !== undefined) {
-                                      handleTransitionState(item.id, meta.nextState);
-                                    }
-                                  }}
-                                  style={{
-                                    padding: '0.2rem 0.45rem',
-                                    fontSize: '0.75rem',
-                                    borderRadius: 4,
-                                    border: '1px solid var(--diq-border)',
-                                    backgroundColor: 'transparent',
-                                    color: 'var(--diq-muted)',
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  → {meta.nextState}
-                                </button>
-                              ) : null}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {selectedDispute ? (
-                <div
-                  style={{
-                    border: '1px solid var(--diq-border)',
-                    borderRadius: 8,
-                    backgroundColor: 'var(--diq-surface)',
-                    padding: '1rem',
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '1rem',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: '0.875rem', fontWeight: 600 }}>
-                      Selected Case: {selectedDispute.externalReference} ·{' '}
-                      {selectedDispute.merchantName} (
-                      {formatCurrency(selectedDispute.amountCents, selectedDispute.currency)})
-                    </div>
-                    <p
-                      style={{
-                        margin: '0.25rem 0 0',
-                        fontSize: '0.8125rem',
-                        color: 'var(--diq-muted)',
-                      }}
-                    >
-                      Cardholder Claim: &ldquo;{selectedDispute.cardholderClaim}&rdquo;
-                    </p>
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveSection('evidence-idp');
-                      }}
-                      style={{
-                        padding: '0.4rem 0.7rem',
-                        fontSize: '0.78125rem',
-                        borderRadius: 6,
-                        border: '1px solid var(--diq-border)',
-                        backgroundColor: 'var(--diq-bg)',
-                        color: 'var(--diq-text)',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      Open Evidence IDP ({caseEvidenceDocs.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveSection('events-dlq');
-                      }}
-                      style={{
-                        padding: '0.4rem 0.7rem',
-                        fontSize: '0.78125rem',
-                        borderRadius: 6,
-                        border: '1px solid var(--diq-border)',
-                        backgroundColor: 'var(--diq-bg)',
-                        color: 'var(--diq-text)',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      Open Event Outbox &amp; DLQ ({caseOutboxEvents.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveSection('ai-triage');
-                      }}
-                      style={{
-                        padding: '0.4rem 0.7rem',
-                        fontSize: '0.78125rem',
-                        borderRadius: 6,
-                        border: 'none',
-                        backgroundColor: 'var(--diq-accent)',
-                        color: '#ffffff',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      Open Policy RAG &amp; AI Copilot
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-            </section>
+            <TriageQueueView
+              tenantName={activeSession.tenantName}
+              tenantDisputes={tenantDisputes}
+              filteredDisputes={filteredDisputes}
+              selectedDispute={selectedDispute}
+              stateFilter={stateFilter}
+              searchTerm={searchTerm}
+              evidenceCount={caseEvidenceDocs.length}
+              outboxCount={caseOutboxEvents.length}
+              onSearchChange={setSearchTerm}
+              onStateFilterChange={setStateFilter}
+              onSelectCase={setSelectedCaseId}
+              onNavigateSection={setActiveSection}
+            />
           ) : null}
 
           {activeSection === 'file-dispute' ? (
-            <section
-              aria-labelledby="file-heading"
-              style={{ display: 'grid', gap: '1.25rem', maxWidth: 760 }}
-            >
-              <div>
-                <h2 id="file-heading" style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}>
-                  File Dispute — {activeSession.tenantName}
-                </h2>
-                <p
-                  style={{
-                    margin: '0.25rem 0 0',
-                    fontSize: '0.8125rem',
-                    color: 'var(--diq-muted)',
-                  }}
-                >
-                  Click any sample preset below to populate realistic VROL test data or enter custom
-                  dispute details.
-                </p>
-              </div>
-
-              <div
-                style={{
-                  border: '1px solid var(--diq-border)',
-                  borderRadius: 8,
-                  backgroundColor: 'var(--diq-surface)',
-                  padding: '0.875rem',
-                }}
-              >
-                <div style={{ fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.5rem' }}>
-                  One-Click Quick-Fill Dispute Presets:
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-                  {DISPUTE_FILING_PRESETS.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => {
-                        const suffix = String(Math.floor(1000 + Math.random() * 9000));
-                        setExternalReference(`${preset.externalReferencePrefix}-${suffix}`);
-                        setCardNetwork(preset.cardNetwork);
-                        setReasonCode(preset.reasonCode);
-                        setAmountCentsInput(String(preset.amountCents));
-                        setMerchantName(preset.merchantName);
-                        setCardholderClaim(preset.cardholderClaim);
-                        setFormError(null);
-                      }}
-                      style={{
-                        padding: '0.35rem 0.65rem',
-                        fontSize: '0.75rem',
-                        borderRadius: 6,
-                        border: '1px solid var(--diq-border)',
-                        backgroundColor: 'var(--diq-bg)',
-                        color: 'var(--diq-text)',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <strong>{preset.label}</strong> ({preset.badge})
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <form
-                onSubmit={handleFileDispute}
-                style={{
-                  border: '1px solid var(--diq-border)',
-                  borderRadius: 8,
-                  backgroundColor: 'var(--diq-surface)',
-                  padding: '1.25rem',
-                  display: 'grid',
-                  gap: '0.875rem',
-                }}
-              >
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                  <div>
-                    <label
-                      htmlFor="ext-ref"
-                      style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
-                    >
-                      External Reference
-                    </label>
-                    <input
-                      id="ext-ref"
-                      type="text"
-                      value={externalReference}
-                      onChange={(e) => {
-                        setExternalReference(e.target.value);
-                      }}
-                      placeholder="NET-ALPHA-9901"
-                      style={{ width: '100%', padding: '0.4rem 0.5rem', boxSizing: 'border-box' }}
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="card-network"
-                      style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
-                    >
-                      Card Network
-                    </label>
-                    <input
-                      id="card-network"
-                      type="text"
-                      value={cardNetwork}
-                      onChange={(e) => {
-                        setCardNetwork(e.target.value);
-                      }}
-                      style={{ width: '100%', padding: '0.4rem 0.5rem', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                  <div>
-                    <label
-                      htmlFor="reason-code"
-                      style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
-                    >
-                      Reason Code
-                    </label>
-                    <select
-                      id="reason-code"
-                      value={reasonCode}
-                      onChange={(e) => {
-                        setReasonCode(e.target.value);
-                      }}
-                      style={{ width: '100%', padding: '0.4rem 0.5rem', boxSizing: 'border-box' }}
-                    >
-                      <option value="10.4-CARD-ABSENT-FRAUD">10.4-CARD-ABSENT-FRAUD</option>
-                      <option value="13.1-MERCHANDISE-NOT-RECEIVED">
-                        13.1-MERCHANDISE-NOT-RECEIVED
-                      </option>
-                      <option value="12.6-DUPLICATE-PROCESSING">12.6-DUPLICATE-PROCESSING</option>
-                      <option value="13.7-CANCELLED-RECURRING">13.7-CANCELLED-RECURRING</option>
-                      <option value="13.6-CREDIT-NOT-PROCESSED">13.6-CREDIT-NOT-PROCESSED</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="amount-cents"
-                      style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
-                    >
-                      Amount (cents)
-                    </label>
-                    <input
-                      id="amount-cents"
-                      type="number"
-                      min={1}
-                      value={amountCentsInput}
-                      onChange={(e) => {
-                        setAmountCentsInput(e.target.value);
-                      }}
-                      style={{ width: '100%', padding: '0.4rem 0.5rem', boxSizing: 'border-box' }}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="merchant-name"
-                    style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
-                  >
-                    Merchant Name
-                  </label>
-                  <input
-                    id="merchant-name"
-                    type="text"
-                    value={merchantName}
-                    onChange={(e) => {
-                      setMerchantName(e.target.value);
-                    }}
-                    placeholder="Acme Cloud Services"
-                    style={{ width: '100%', padding: '0.4rem 0.5rem', boxSizing: 'border-box' }}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="claim-text"
-                    style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
-                  >
-                    Cardholder Claim
-                  </label>
-                  <textarea
-                    id="claim-text"
-                    rows={3}
-                    value={cardholderClaim}
-                    onChange={(e) => {
-                      setCardholderClaim(e.target.value);
-                    }}
-                    placeholder="Describe cardholder claim..."
-                    style={{ width: '100%', padding: '0.4rem 0.5rem', boxSizing: 'border-box' }}
-                  />
-                </div>
-
-                {formError ? (
-                  <p role="alert" style={{ margin: 0, fontSize: '0.8125rem', color: '#b91c1c' }}>
-                    {formError}
-                  </p>
-                ) : null}
-
-                <button
-                  type="submit"
-                  style={{
-                    padding: '0.55rem 0.85rem',
-                    borderRadius: 6,
-                    border: 'none',
-                    backgroundColor: 'var(--diq-accent)',
-                    color: '#ffffff',
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Submit Dispute
-                </button>
-              </form>
-            </section>
+            <FileDisputeView
+              tenantName={activeSession.tenantName}
+              onCreateDispute={handleCreateDispute}
+            />
           ) : null}
 
           {activeSection === 'evidence-idp' ? (
@@ -2469,7 +1854,6 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
           {activeSection === 'ai-triage' ? (
             <PolicyRagAndAiView
               selectedDispute={selectedDispute}
-              knowledgeChunks={knowledgeChunks}
               activeRecommendation={
                 selectedDispute ? recommendations[selectedDispute.id] : undefined
               }
@@ -2481,12 +1865,18 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
                 selectedDispute ? (copilotMessagesByCase[selectedDispute.id] ?? []) : []
               }
               isCopilotStreaming={copilotStreamingCaseId === selectedDispute?.id}
-              onSearchKnowledge={handleSearchKnowledge}
-              onIngestKnowledge={handleIngestKnowledge}
               onRunAgentTriage={handleRunAgentTriage}
               onAdvanceToAwaitingReview={handleAdvanceToAwaitingReview}
               onSubmitHumanDecision={handleSubmitHumanDecision}
               onSendCopilotQuestion={handleSendCopilotQuestion}
+            />
+          ) : null}
+
+          {activeSection === 'policy-rulebook' ? (
+            <PolicyRulebookView
+              knowledgeChunks={knowledgeChunks}
+              onSearchKnowledge={handleSearchKnowledge}
+              onIngestKnowledge={handleIngestKnowledge}
             />
           ) : null}
 

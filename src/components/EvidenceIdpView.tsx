@@ -21,6 +21,7 @@ export function EvidenceIdpView({
   evidenceDocs,
   onSubmitEvidence,
 }: EvidenceIdpViewProps) {
+  const [selectedPresetIdx, setSelectedPresetIdx] = useState('');
   const [documentType, setDocumentType] = useState<DocumentType>('RECEIPT');
   const [fileName, setFileName] = useState('evidence-receipt.txt');
   const [rawText, setRawText] = useState('');
@@ -37,6 +38,21 @@ export function EvidenceIdpView({
         </p>
       </section>
     );
+  }
+
+  function handlePresetSelect(indexValue: string) {
+    setSelectedPresetIdx(indexValue);
+    if (!indexValue) {
+      return;
+    }
+    const preset = EVIDENCE_IDP_PRESETS[Number.parseInt(indexValue, 10)];
+    if (!preset) {
+      return;
+    }
+    setDocumentType(preset.documentType);
+    setFileName(preset.fileName);
+    setRawText(preset.rawText);
+    setDocError(null);
   }
 
   function handleExtractSubmit(event: SyntheticEvent<HTMLFormElement>) {
@@ -58,10 +74,11 @@ export function EvidenceIdpView({
       rawText: cleanedText,
     });
     setRawText('');
+    setSelectedPresetIdx('');
   }
 
   return (
-    <section aria-labelledby="idp-heading" style={{ display: 'grid', gap: '1.25rem' }}>
+    <section aria-labelledby="idp-heading" style={{ display: 'grid', gap: '1rem' }}>
       <div
         style={{
           display: 'flex',
@@ -75,27 +92,20 @@ export function EvidenceIdpView({
           <h2 id="idp-heading" style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}>
             Evidence IDP &amp; Redaction Lab — {selectedDispute.externalReference}
           </h2>
-          <p style={{ margin: '0.25rem 0 0', fontSize: '0.8125rem', color: 'var(--diq-muted)' }}>
-            Luhn-valid card PANs, email addresses, and phone numbers are masked prior to database
-            storage or Kafka event emission.
+          <p style={{ margin: '0.2rem 0 0', fontSize: '0.8125rem', color: 'var(--diq-muted)' }}>
+            Luhn-valid card PANs, emails, and phones are masked before persistence or Kafka
+            publishing.
           </p>
         </div>
         <button
           type="button"
+          className="diq-btn"
           onClick={() => {
+            setSelectedPresetIdx('0');
             setDocumentType('RECEIPT');
             setFileName('sample-receipt.txt');
             setRawText(SAMPLE_RECEIPT_TEXT);
             setDocError(null);
-          }}
-          style={{
-            padding: '0.375rem 0.75rem',
-            fontSize: '0.8125rem',
-            borderRadius: 6,
-            border: '1px solid var(--diq-border)',
-            backgroundColor: 'var(--diq-surface)',
-            color: 'var(--diq-text)',
-            cursor: 'pointer',
           }}
         >
           Load Sample Receipt
@@ -104,76 +114,56 @@ export function EvidenceIdpView({
 
       <div
         style={{
-          border: '1px solid var(--diq-border)',
-          borderRadius: 8,
-          backgroundColor: 'var(--diq-surface)',
-          padding: '0.875rem',
-        }}
-      >
-        <div style={{ fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.5rem' }}>
-          One-Click Sample Evidence Presets (Click to Populate OCR Text):
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-          {EVIDENCE_IDP_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => {
-                setDocumentType(preset.documentType);
-                setFileName(preset.fileName);
-                setRawText(preset.rawText);
-                setDocError(null);
-              }}
-              style={{
-                padding: '0.3rem 0.6rem',
-                fontSize: '0.75rem',
-                borderRadius: 6,
-                border: '1px solid var(--diq-border)',
-                backgroundColor: 'var(--diq-bg)',
-                color: 'var(--diq-text)',
-                cursor: 'pointer',
-              }}
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div
-        style={{
           display: 'grid',
           gridTemplateColumns: 'minmax(300px, 1fr) minmax(320px, 1.15fr)',
-          gap: '1.25rem',
+          gap: '1rem',
           alignItems: 'start',
         }}
       >
         <form
           onSubmit={handleExtractSubmit}
-          style={{
-            border: '1px solid var(--diq-border)',
-            borderRadius: 8,
-            backgroundColor: 'var(--diq-surface)',
-            padding: '1rem',
-            display: 'grid',
-            gap: '0.75rem',
-          }}
+          className="diq-card"
+          style={{ display: 'grid', gap: '0.75rem' }}
         >
+          <div>
+            <label
+              htmlFor="evidence-preset-select"
+              style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
+            >
+              Load Sample Document
+            </label>
+            <select
+              id="evidence-preset-select"
+              className="diq-select"
+              value={selectedPresetIdx}
+              onChange={(e) => {
+                handlePresetSelect(e.target.value);
+              }}
+            >
+              <option value="">Choose a synthetic document fixture...</option>
+              {EVIDENCE_IDP_PRESETS.map((preset, idx) => (
+                <option key={preset.id} value={String(idx)}>
+                  {preset.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.625rem' }}>
             <div>
               <label
                 htmlFor="doc-type"
-                style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
+                style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
               >
                 Document Type
               </label>
               <select
                 id="doc-type"
+                className="diq-select"
                 value={documentType}
                 onChange={(e) => {
                   setDocumentType(e.target.value as DocumentType);
                 }}
-                style={{ width: '100%', padding: '0.375rem 0.5rem', boxSizing: 'border-box' }}
               >
                 <option value="RECEIPT">RECEIPT</option>
                 <option value="TRACKING">TRACKING</option>
@@ -185,18 +175,18 @@ export function EvidenceIdpView({
             <div>
               <label
                 htmlFor="doc-filename"
-                style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
+                style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
               >
                 File Name
               </label>
               <input
                 id="doc-filename"
                 type="text"
+                className="diq-input"
                 value={fileName}
                 onChange={(e) => {
                   setFileName(e.target.value);
                 }}
-                style={{ width: '100%', padding: '0.375rem 0.5rem', boxSizing: 'border-box' }}
               />
             </div>
           </div>
@@ -204,19 +194,19 @@ export function EvidenceIdpView({
           <div>
             <label
               htmlFor="doc-raw-text"
-              style={{ display: 'block', fontSize: '0.8125rem', marginBottom: 4 }}
+              style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
             >
               Raw Receipt / Evidence Text (PAN/PII Masked Before Storage)
             </label>
             <textarea
               id="doc-raw-text"
               rows={6}
+              className="diq-input"
               value={rawText}
               onChange={(e) => {
                 setRawText(e.target.value);
               }}
-              placeholder="Choose a preset above or paste receipt text with PAN, email, order ID, tracking..."
-              style={{ width: '100%', padding: '0.375rem 0.5rem', boxSizing: 'border-box' }}
+              placeholder="Choose a sample document above or paste text containing synthetic PAN/PII..."
             />
           </div>
 
@@ -226,89 +216,74 @@ export function EvidenceIdpView({
             </p>
           ) : null}
 
-          <button
-            type="submit"
-            style={{
-              padding: '0.5rem 0.75rem',
-              borderRadius: 6,
-              border: 'none',
-              backgroundColor: 'var(--diq-accent)',
-              color: '#ffffff',
-              fontWeight: 500,
-              cursor: 'pointer',
-            }}
-          >
+          <button type="submit" className="diq-btn-primary">
             Extract &amp; Redact Evidence
           </button>
         </form>
 
-        <div style={{ display: 'grid', gap: '0.75rem' }}>
+        <div style={{ display: 'grid', gap: '0.625rem' }}>
           <h3 style={{ fontSize: '0.9375rem', fontWeight: 600, margin: 0 }}>
-            Redacted Evidence Vault for {selectedDispute.externalReference} ({evidenceDocs.length})
+            Redacted Evidence Vault ({evidenceDocs.length})
           </h3>
           {evidenceDocs.length === 0 ? (
             <p
-              style={{
-                border: '1px solid var(--diq-border)',
-                borderRadius: 8,
-                backgroundColor: 'var(--diq-surface)',
-                padding: '1rem',
-                margin: 0,
-                fontSize: '0.8125rem',
-                color: 'var(--diq-muted)',
-              }}
+              className="diq-card"
+              style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--diq-muted)' }}
             >
-              No evidence extracted for this case yet. Pick one of the 5 presets above and click
-              Extract &amp; Redact Evidence.
+              No evidence extracted for {selectedDispute.externalReference} yet. Load a sample
+              document and click <strong>Extract &amp; Redact Evidence</strong>.
             </p>
           ) : (
             evidenceDocs.map((doc) => (
-              <article
-                key={doc.id}
-                style={{
-                  border: '1px solid var(--diq-border)',
-                  borderRadius: 8,
-                  backgroundColor: 'var(--diq-surface)',
-                  padding: '0.875rem',
-                  fontSize: '0.8125rem',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+              <article key={doc.id} className="diq-card" style={{ padding: '0.8rem 0.9rem' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    gap: '0.5rem',
+                    fontSize: '0.8125rem',
+                  }}
+                >
                   <strong>
                     {doc.documentType} · {doc.fileName}
                   </strong>
-                  <span style={{ color: 'var(--diq-muted)' }}>
+                  <span className="diq-pill">
                     Masked PANs: {doc.maskedPanCount} · PII: {doc.piiRedactedCount}
                   </span>
                 </div>
-                <pre
+
+                <div
                   style={{
-                    margin: '0.5rem 0',
-                    padding: '0.5rem',
-                    borderRadius: 6,
-                    backgroundColor: 'var(--diq-bg)',
-                    whiteSpace: 'pre-wrap',
-                    fontFamily: 'monospace',
-                    fontSize: '0.75rem',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: '0.35rem',
+                    marginTop: '0.45rem',
                   }}
                 >
-                  {doc.redactedText}
-                </pre>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.375rem' }}>
                   {Object.entries(doc.extractedFields).map(([k, v]) => (
-                    <span
-                      key={k}
-                      style={{
-                        border: '1px solid var(--diq-border)',
-                        borderRadius: 4,
-                        padding: '0.125rem 0.4rem',
-                        fontSize: '0.75rem',
-                      }}
-                    >
+                    <span key={k} className="diq-pill" style={{ borderRadius: 4 }}>
                       {k}: {v}
                     </span>
                   ))}
                 </div>
+
+                <details className="diq-disclosure" style={{ marginTop: '0.5rem' }}>
+                  <summary>Show Redacted Text</summary>
+                  <pre
+                    style={{
+                      margin: '0.45rem 0 0',
+                      padding: '0.5rem',
+                      borderRadius: 6,
+                      backgroundColor: 'var(--diq-surface)',
+                      whiteSpace: 'pre-wrap',
+                      fontFamily: 'monospace',
+                      fontSize: '0.75rem',
+                    }}
+                  >
+                    {doc.redactedText}
+                  </pre>
+                </details>
               </article>
             ))
           )}

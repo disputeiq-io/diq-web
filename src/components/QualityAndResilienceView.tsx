@@ -11,14 +11,16 @@ export interface QualityAndResilienceViewProps {
   readonly onRunDuplicateStorm: (uniqueDisputes: number, retriesPerDispute: number) => void;
 }
 
+type QualityTab = 'evals' | 'storm';
+
 const STORM_PRESETS: readonly {
   readonly label: string;
   readonly uniqueDisputes: number;
   readonly retriesPerDispute: number;
 }[] = [
-  { label: 'Quick Smoke (10 × 5)', uniqueDisputes: 10, retriesPerDispute: 5 },
-  { label: 'Burst Test (25 × 5)', uniqueDisputes: 25, retriesPerDispute: 5 },
-  { label: 'Stress Storm (50 × 10)', uniqueDisputes: 50, retriesPerDispute: 10 },
+  { label: 'Quick Smoke (10 x 5)', uniqueDisputes: 10, retriesPerDispute: 5 },
+  { label: 'Burst Test (25 x 5)', uniqueDisputes: 25, retriesPerDispute: 5 },
+  { label: 'Stress Storm (50 x 10)', uniqueDisputes: 50, retriesPerDispute: 10 },
 ];
 
 export function QualityAndResilienceView({
@@ -29,6 +31,7 @@ export function QualityAndResilienceView({
   onRunGoldenEvals,
   onRunDuplicateStorm,
 }: QualityAndResilienceViewProps) {
+  const [activeTab, setActiveTab] = useState<QualityTab>('evals');
   const [uniqueDisputesInput, setUniqueDisputesInput] = useState('15');
   const [retriesInput, setRetriesInput] = useState('5');
 
@@ -55,35 +58,44 @@ export function QualityAndResilienceView({
       : (stormReport?.totalAttempts ?? 0);
 
   return (
-    <section aria-labelledby="lab-heading" style={{ display: 'grid', gap: '1.25rem' }}>
+    <section aria-labelledby="lab-heading" style={{ display: 'grid', gap: '0.875rem' }}>
       <div>
         <h2 id="lab-heading" style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}>
           AI Quality Gate &amp; Duplicate-Storm Resilience Lab
         </h2>
-        <p style={{ margin: '0.25rem 0 0', fontSize: '0.8125rem', color: 'var(--diq-muted)' }}>
-          Run the CI Golden Evaluation Suite against the 6-node LangGraph4j pipeline and stress-test
-          PostgreSQL/Gateway idempotency under Java 21 virtual-thread duplicate storms.
+        <p style={{ margin: '0.2rem 0 0', fontSize: '0.8125rem', color: 'var(--diq-muted)' }}>
+          Run the CI Golden Evaluation Suite or stress-test gateway idempotency on Java 21 virtual
+          threads.
         </p>
       </div>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))',
-          gap: '1.25rem',
-          alignItems: 'start',
-        }}
-      >
-        <div
-          style={{
-            border: '1px solid var(--diq-border)',
-            borderRadius: 8,
-            backgroundColor: 'var(--diq-surface)',
-            padding: '1rem',
-            display: 'grid',
-            gap: '0.875rem',
+      <div role="tablist" aria-label="Quality Lab Views" className="diq-tabs">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'evals'}
+          className="diq-tab"
+          onClick={() => {
+            setActiveTab('evals');
           }}
         >
+          Golden AI Eval Gate
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'storm'}
+          className="diq-tab"
+          onClick={() => {
+            setActiveTab('storm');
+          }}
+        >
+          Duplicate-Storm Lab
+        </button>
+      </div>
+
+      {activeTab === 'evals' ? (
+        <div className="diq-card" style={{ display: 'grid', gap: '0.875rem' }}>
           <div
             style={{
               display: 'flex',
@@ -107,13 +119,8 @@ export function QualityAndResilienceView({
               type="button"
               disabled={isRunningEvals}
               onClick={onRunGoldenEvals}
+              className="diq-btn-primary"
               style={{
-                padding: '0.45rem 0.85rem',
-                borderRadius: 6,
-                border: 'none',
-                backgroundColor: 'var(--diq-accent)',
-                color: '#ffffff',
-                fontWeight: 600,
                 cursor: isRunningEvals ? 'wait' : 'pointer',
                 opacity: isRunningEvals ? 0.7 : 1,
               }}
@@ -129,66 +136,31 @@ export function QualityAndResilienceView({
             </p>
           ) : (
             <>
-              <div
-                style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', fontSize: '0.75rem' }}
-              >
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
                 <span
+                  className="diq-pill"
                   style={{
-                    border: evalReport.passedGate ? '1px solid #15803d' : '1px solid #b91c1c',
+                    borderColor: evalReport.passedGate ? '#15803d' : '#b91c1c',
                     backgroundColor: evalReport.passedGate
                       ? 'rgba(21, 128, 61, 0.12)'
                       : 'rgba(185, 28, 28, 0.1)',
                     color: evalReport.passedGate ? '#15803d' : '#b91c1c',
-                    borderRadius: 6,
-                    padding: '0.2rem 0.55rem',
                     fontWeight: 700,
                   }}
                 >
                   Gate: {evalReport.passedGate ? 'PASSED' : 'FAILED'}
                 </span>
-                <span
-                  style={{
-                    border: '1px solid var(--diq-border)',
-                    borderRadius: 6,
-                    padding: '0.2rem 0.5rem',
-                  }}
-                >
-                  Cases: {String(evalReport.totalCases)}
-                </span>
-                <span
-                  style={{
-                    border: '1px solid var(--diq-border)',
-                    borderRadius: 6,
-                    padding: '0.2rem 0.5rem',
-                  }}
-                >
+                <span className="diq-pill">Cases: {String(evalReport.totalCases)}</span>
+                <span className="diq-pill">
                   Decision Accuracy: {(evalReport.decisionAccuracy * 100).toFixed(0)}%
                 </span>
-                <span
-                  style={{
-                    border: '1px solid var(--diq-border)',
-                    borderRadius: 6,
-                    padding: '0.2rem 0.5rem',
-                  }}
-                >
+                <span className="diq-pill">
                   Recall@5: {(evalReport.retrievalRecallAt5 * 100).toFixed(0)}%
                 </span>
-                <span
-                  style={{
-                    border: '1px solid var(--diq-border)',
-                    borderRadius: 6,
-                    padding: '0.2rem 0.5rem',
-                  }}
-                >
+                <span className="diq-pill">
                   Citation Precision: {(evalReport.citationPrecision * 100).toFixed(0)}%
                 </span>
-                <span
-                  style={{
-                    border: '1px solid var(--diq-border)',
-                    borderRadius: 6,
-                    padding: '0.2rem 0.5rem',
-                  }}
-                >
+                <span className="diq-pill">
                   Avg Groundedness: {(evalReport.averageGroundedness * 100).toFixed(0)}%
                 </span>
               </div>
@@ -237,17 +209,8 @@ export function QualityAndResilienceView({
             </>
           )}
         </div>
-
-        <div
-          style={{
-            border: '1px solid var(--diq-border)',
-            borderRadius: 8,
-            backgroundColor: 'var(--diq-surface)',
-            padding: '1rem',
-            display: 'grid',
-            gap: '0.875rem',
-          }}
-        >
+      ) : (
+        <div className="diq-card" style={{ display: 'grid', gap: '0.875rem' }}>
           <div>
             <h3 style={{ fontSize: '0.9375rem', fontWeight: 600, margin: 0 }}>
               Duplicate-Storm Resilience Lab (Network Simulator)
@@ -258,25 +221,17 @@ export function QualityAndResilienceView({
             </p>
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
             {STORM_PRESETS.map((preset) => (
               <button
                 key={preset.label}
                 type="button"
-                disabled={isRunningStorm}
+                className="diq-btn"
+                style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
                 onClick={() => {
                   setUniqueDisputesInput(String(preset.uniqueDisputes));
                   setRetriesInput(String(preset.retriesPerDispute));
                   onRunDuplicateStorm(preset.uniqueDisputes, preset.retriesPerDispute);
-                }}
-                style={{
-                  padding: '0.3rem 0.6rem',
-                  fontSize: '0.75rem',
-                  borderRadius: 6,
-                  border: '1px solid var(--diq-border)',
-                  backgroundColor: 'var(--diq-bg)',
-                  color: 'var(--diq-text)',
-                  cursor: isRunningStorm ? 'wait' : 'pointer',
                 }}
               >
                 {preset.label}
@@ -288,15 +243,15 @@ export function QualityAndResilienceView({
             onSubmit={handleStormSubmit}
             style={{
               display: 'grid',
-              gridTemplateColumns: '1fr 1fr auto',
-              gap: '0.6rem',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+              gap: '0.625rem',
               alignItems: 'end',
             }}
           >
             <div>
               <label
                 htmlFor="storm-unique-disputes"
-                style={{ display: 'block', fontSize: '0.75rem', marginBottom: 4 }}
+                style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
               >
                 Unique Disputes
               </label>
@@ -305,44 +260,39 @@ export function QualityAndResilienceView({
                 type="number"
                 min={1}
                 max={200}
+                className="diq-input"
                 value={uniqueDisputesInput}
                 onChange={(e) => {
                   setUniqueDisputesInput(e.target.value);
                 }}
-                style={{ width: '100%', padding: '0.38rem 0.5rem', boxSizing: 'border-box' }}
               />
             </div>
 
             <div>
               <label
                 htmlFor="storm-retries-per-dispute"
-                style={{ display: 'block', fontSize: '0.75rem', marginBottom: 4 }}
+                style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
               >
-                Retries per Dispute
+                Retries / Dispute
               </label>
               <input
                 id="storm-retries-per-dispute"
                 type="number"
                 min={1}
                 max={25}
+                className="diq-input"
                 value={retriesInput}
                 onChange={(e) => {
                   setRetriesInput(e.target.value);
                 }}
-                style={{ width: '100%', padding: '0.38rem 0.5rem', boxSizing: 'border-box' }}
               />
             </div>
 
             <button
               type="submit"
               disabled={isRunningStorm}
+              className="diq-btn-primary"
               style={{
-                padding: '0.45rem 0.85rem',
-                borderRadius: 6,
-                border: 'none',
-                backgroundColor: 'var(--diq-accent)',
-                color: '#ffffff',
-                fontWeight: 600,
                 cursor: isRunningStorm ? 'wait' : 'pointer',
                 opacity: isRunningStorm ? 0.7 : 1,
               }}
@@ -368,31 +318,21 @@ export function QualityAndResilienceView({
                 fontSize: '0.8125rem',
               }}
             >
-              <div
-                style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', fontSize: '0.75rem' }}
-              >
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
                 <span
+                  className="diq-pill"
                   style={{
-                    border: zeroDuplicates ? '1px solid #15803d' : '1px solid #b91c1c',
+                    borderColor: zeroDuplicates ? '#15803d' : '#b91c1c',
                     backgroundColor: zeroDuplicates
                       ? 'rgba(21, 128, 61, 0.12)'
                       : 'rgba(185, 28, 28, 0.1)',
                     color: zeroDuplicates ? '#15803d' : '#b91c1c',
-                    borderRadius: 6,
-                    padding: '0.2rem 0.55rem',
                     fontWeight: 700,
                   }}
                 >
                   {zeroDuplicates ? 'ZERO DUPLICATES VERIFIED' : 'DUPLICATE MISMATCH'}
                 </span>
-                <span
-                  style={{
-                    border: '1px solid var(--diq-border)',
-                    borderRadius: 6,
-                    padding: '0.2rem 0.5rem',
-                    fontWeight: 600,
-                  }}
-                >
+                <span className="diq-pill" style={{ fontWeight: 600 }}>
                   Java 21 Virtual Threads:{' '}
                   {stormReport.executedOnVirtualThreads ? 'ACTIVE' : 'DISABLED'}
                 </span>
@@ -429,7 +369,7 @@ export function QualityAndResilienceView({
             </div>
           )}
         </div>
-      </div>
+      )}
     </section>
   );
 }
