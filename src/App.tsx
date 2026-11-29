@@ -776,7 +776,10 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
 
   async function syncSingleTransition(previousCase: DisputeCase, targetState: DisputeState) {
     const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
-    if (!token) {
+    if (!token || backendMode !== 'gateway-live' || !persistedCaseIds.has(previousCase.id)) {
+      setTransitionNotice(
+        `Case ${previousCase.externalReference} transitioned to ${targetState} (local mode).`,
+      );
       return;
     }
     const result = await patchStateOnServer(previousCase.id, targetState, token);
@@ -838,10 +841,11 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     }
 
     const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
-    if (!token) {
+    if (!token || backendMode !== 'gateway-live' || !persistedCaseIds.has(caseId)) {
       for (const step of steps) {
         recordLocalTransition(caseId, step, new Date().toISOString());
       }
+      setTransitionNotice(`Case ${current.externalReference} advanced cleanly to AWAITING_REVIEW.`);
       return;
     }
 
