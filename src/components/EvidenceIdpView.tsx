@@ -1,7 +1,11 @@
-import { type SyntheticEvent, useState } from 'react';
+import { type DragEvent, type SyntheticEvent, useState } from 'react';
 
 import { EVIDENCE_IDP_PRESETS, SAMPLE_RECEIPT_TEXT } from '../data/seedDisputes';
 import type { DisputeCase, DocumentType, EvidenceDocument } from '../types/dispute';
+import { EvidenceChecklistCard } from './EvidenceChecklistCard';
+
+const MAX_EVIDENCE_FILE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_EVIDENCE_EXTENSIONS = new Set(['.txt', '.csv', '.json', '.md', '.pdf']);
 
 export interface EvidenceSubmission {
   readonly caseId: string;
@@ -10,22 +14,74 @@ export interface EvidenceSubmission {
   readonly rawText: string;
 }
 
+export interface EvidenceFileUpload {
+  readonly caseId: string;
+  readonly documentType: DocumentType;
+  readonly fileName: string;
+  readonly contentType: string;
+  readonly contentBase64: string;
+  readonly fallbackRawText: string;
+}
+
 export interface EvidenceIdpViewProps {
   readonly selectedDispute: DisputeCase | undefined;
   readonly evidenceDocs: readonly EvidenceDocument[];
   readonly onSubmitEvidence: (submission: EvidenceSubmission) => void;
+  readonly onUploadEvidenceFile?: (upload: EvidenceFileUpload) => Promise<void> | void;
+}
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+async function readFileAsBytes(file: File): Promise<Uint8Array> {
+  if (typeof file.arrayBuffer === 'function') {
+    return new Uint8Array(await file.arrayBuffer());
+  }
+  return await new Promise<Uint8Array>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) {
+        resolve(new Uint8Array(reader.result));
+      } else {
+        reject(new Error('Unable to read uploaded file bytes.'));
+      }
+    };
+    reader.onerror = () => {
+      reject(new Error('Unable to read uploaded file bytes.'));
+    };
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function isAllowedEvidenceFileName(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  const dotIdx = lower.lastIndexOf('.');
+  if (dotIdx < 0) {
+    return false;
+  }
+  return ALLOWED_EVIDENCE_EXTENSIONS.has(lower.slice(dotIdx));
 }
 
 export function EvidenceIdpView({
   selectedDispute,
   evidenceDocs,
   onSubmitEvidence,
+  onUploadEvidenceFile,
 }: EvidenceIdpViewProps) {
   const [selectedPresetIdx, setSelectedPresetIdx] = useState('');
   const [documentType, setDocumentType] = useState<DocumentType>('RECEIPT');
   const [fileName, setFileName] = useState('evidence-receipt.txt');
   const [rawText, setRawText] = useState('');
   const [docError, setDocError] = useState<string | null>(null);
+  const [isDragActive, setIsDragActive] = useState(false);
+  const [isUploadingFile, setIsUploadingFile] = useState(false);
 
   if (selectedDispute === undefined) {
     return (
@@ -75,6 +131,68 @@ export function EvidenceIdpView({
     });
     setRawText('');
     setSelectedPresetIdx('');
+  }
+
+  async function processUploadedFile(file: File | undefined) {
+    if (!file || selectedDispute === undefined) {
+      return;
+    }
+    if (!isAllowedEvidenceFileName(file.name)) {
+      setDocError('Unsupported file type. Allowed formats: .txt, .csv, .json, .md, .pdf.');
+      return;
+    }
+    if (file.size > MAX_EVIDENCE_FILE_BYTES) {
+      setDocError('File exceeds the 5 MB upload size limit.');
+      return;
+    }
+    if (file.size === 0) {
+      setDocError('Uploaded file is empty.');
+      return;
+    }
+
+    setDocError(null);
+    setIsUploadingFile(true);
+    try {
+      const bytes = await readFileAsBytes(file);
+      const contentBase64 = uint8ArrayToBase64(bytes);
+      const isPdf = file.name.toLowerCase().endsWith('.pdf');
+      const decodedText = isPdf
+        ? `Uploaded PDF evidence (${file.name}, ${String(bytes.length)} bytes)`
+        : new TextDecoder('utf-8', { fatal: false }).decode(bytes).trim() ||
+          `Uploaded evidence (${file.name})`;
+      const contentType = file.type || (isPdf ? 'application/pdf' : 'text/plain');
+
+      if (onUploadEvidenceFile !== undefined) {
+        await onUploadEvidenceFile({
+          caseId: selectedDispute.id,
+          documentType,
+          fileName: file.name,
+          contentType,
+          contentBase64,
+          fallbackRawText: decodedText,
+        });
+      } else {
+        onSubmitEvidence({
+          caseId: selectedDispute.id,
+          documentType,
+          fileName: file.name,
+          rawText: decodedText,
+        });
+      }
+      setFileName(file.name);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to upload evidence file.';
+      setDocError(message);
+    } finally {
+      setIsUploadingFile(false);
+    }
+  }
+
+  function handleDrop(event: DragEvent<HTMLInputElement>) {
+    event.preventDefault();
+    setIsDragActive(false);
+    const dropped = event.dataTransfer.files[0];
+    void processUploadedFile(dropped);
   }
 
   return (
@@ -203,6 +321,40 @@ export function EvidenceIdpView({
             />
           </div>
 
+          <div className="diq-dropzone" data-drag-active={isDragActive ? 'true' : 'false'}>
+            <label
+              htmlFor="evidence-file-upload"
+              style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600 }}
+            >
+              Upload Evidence File (.txt, .csv, .json, .md, .pdf)
+            </label>
+            <input
+              id="evidence-file-upload"
+              type="file"
+              accept=".txt,.csv,.json,.md,.pdf"
+              disabled={isUploadingFile}
+              style={{ width: '100%' }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragActive(true);
+              }}
+              onDragLeave={() => {
+                setIsDragActive(false);
+              }}
+              onDrop={handleDrop}
+              onChange={(e) => {
+                const chosen = e.target.files?.[0];
+                e.target.value = '';
+                void processUploadedFile(chosen);
+              }}
+            />
+            <span style={{ fontSize: '0.71875rem', color: 'var(--diq-muted)' }}>
+              {isUploadingFile
+                ? 'Uploading via presigned document gateway...'
+                : 'Drag and drop or browse (max 5 MB). Presigned upload + automatic PAN/PII redaction.'}
+            </span>
+          </div>
+
           {docError ? (
             <p role="alert" style={{ margin: 0, fontSize: '0.8125rem', color: '#b91c1c' }}>
               {docError}
@@ -215,6 +367,10 @@ export function EvidenceIdpView({
         </form>
 
         <div style={{ display: 'grid', gap: '0.625rem' }}>
+          <EvidenceChecklistCard
+            reasonCode={selectedDispute.reasonCode}
+            evidenceDocs={evidenceDocs}
+          />
           <h3 style={{ fontSize: '0.9375rem', fontWeight: 600, margin: 0 }}>
             Redacted Evidence Vault ({evidenceDocs.length})
           </h3>

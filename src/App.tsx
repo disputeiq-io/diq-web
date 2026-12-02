@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { CaseLifecycleStepper } from './components/CaseLifecycleStepper';
 import { EventBackboneView } from './components/EventBackboneView';
-import { EvidenceIdpView, type EvidenceSubmission } from './components/EvidenceIdpView';
+import {
+  type EvidenceFileUpload,
+  EvidenceIdpView,
+  type EvidenceSubmission,
+} from './components/EvidenceIdpView';
 import { FileDisputeView } from './components/FileDisputeView';
 import { PolicyRagAndAiView } from './components/PolicyRagAndAiView';
 import { type PolicyIngestInput, PolicyRulebookView } from './components/PolicyRulebookView';
@@ -25,6 +29,7 @@ import type {
   AgentTriageResult,
   AnalystFeedbackAction,
   AnalystFeedbackRecord,
+  AnalystRole,
   CaseOutboxEvent,
   CopilotMessage,
   CreateDisputeRequest,
@@ -37,6 +42,7 @@ import type {
   SseConnectionState,
   StormSimulationReport,
   TenantSession,
+  ThemePreference,
   TimelineEvent,
   WorkspaceSection,
 } from './types/dispute';
@@ -47,6 +53,19 @@ import {
   getPathToAwaitingReview,
 } from './utils/disputeStateMachine';
 import { extractAndRedactLocally } from './utils/localRedactor';
+import {
+  buildAuthorizeUrl,
+  buildLogoutUrl,
+  clearStoredOidcToken,
+  consumePkceSession,
+  deriveCodeChallenge,
+  exchangeAuthorizationCode,
+  generateCodeVerifier,
+  getStoredOidcToken,
+  isOidcConfigured,
+  savePkceSession,
+  setStoredOidcToken,
+} from './utils/oidcAuth';
 import { consumeSseStream } from './utils/sseStream';
 import {
   buildWorkspacePath,
@@ -62,10 +81,42 @@ const DEFAULT_SESSION: TenantSession = TENANT_SESSIONS[0] ?? {
   role: 'DISPUTE_ANALYST',
 };
 
-const DEV_TOKEN_BY_TENANT: Record<string, string> = {
-  '11111111-1111-1111-1111-111111111111': 'dev-token-alpha',
-  '22222222-2222-2222-2222-222222222222': 'dev-token-beta',
+const THEME_STORAGE_KEY = 'diq-theme-preference';
+
+const DEV_TOKENS_BY_TENANT: Readonly<Record<string, Readonly<Record<AnalystRole, string>>>> = {
+  '11111111-1111-1111-1111-111111111111': {
+    TEAM_LEAD: 'dev-token-alpha',
+    DISPUTE_ANALYST: 'dev-token-alpha-analyst',
+  },
+  '22222222-2222-2222-2222-222222222222': {
+    TEAM_LEAD: 'dev-token-beta',
+    DISPUTE_ANALYST: 'dev-token-beta-analyst',
+  },
 };
+
+function resolveAuthToken(tenantId: string, role: AnalystRole): string | undefined {
+  const oidcToken = getStoredOidcToken();
+  if (oidcToken !== null) {
+    return oidcToken;
+  }
+  return DEV_TOKENS_BY_TENANT[tenantId]?.[role];
+}
+
+function loadThemePreference(): ThemePreference {
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (stored === 'light' || stored === 'dark' || stored === 'system') {
+      return stored;
+    }
+  } catch {
+    // Ignore storage restrictions.
+  }
+  return 'system';
+}
+
+interface PresignDocumentPayload {
+  readonly objectKey: string;
+}
 
 interface DisputeListPayload {
   readonly items?: readonly DisputeCase[];
@@ -428,6 +479,12 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   const [stormReport, setStormReport] = useState<StormSimulationReport | null>(null);
   const [isRunningStorm, setIsRunningStorm] = useState(false);
   const [backendMode, setBackendMode] = useState<'local-seed' | 'gateway-live'>('local-seed');
+  const [activeRole, setActiveRole] = useState<AnalystRole>('TEAM_LEAD');
+  const [sessionRoles, setSessionRoles] = useState<readonly string[]>([]);
+  const [themePreference, setThemePreference] = useState<ThemePreference>(loadThemePreference);
+  const [oidcSignedIn, setOidcSignedIn] = useState<boolean>(() => getStoredOidcToken() !== null);
+  const oidcConfigured = isOidcConfigured();
+  const pendingFocusQueueSearchRef = useRef(false);
   const [persistedCaseIds, setPersistedCaseIds] = useState<ReadonlySet<string>>(() => new Set());
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [transitionNotice, setTransitionNotice] = useState<string | null>(null);
@@ -461,11 +518,100 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   const isActiveTenantHydrated =
     import.meta.env.MODE === 'test' || hydratedTenantId === activeSession.tenantId;
 
+  const activeRoles: readonly string[] = sessionRoles.length > 0 ? sessionRoles : [activeRole];
+  const hasSupervisorRole = activeRoles.some((r) =>
+    ['TEAM_LEAD', 'TENANT_ADMIN', 'PLATFORM_OPERATOR'].includes(r.toUpperCase()),
+  );
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, themePreference);
+    } catch {
+      // Ignore storage restrictions.
+    }
+    if (themePreference === 'system') {
+      delete document.documentElement.dataset.theme;
+    } else {
+      document.documentElement.dataset.theme = themePreference;
+    }
+  }, [themePreference]);
+
+  useEffect(() => {
+    if (import.meta.env.MODE === 'test' || !oidcConfigured) {
+      return;
+    }
+    const url = new URL(window.location.href);
+    const code = url.searchParams.get('code');
+    const state = url.searchParams.get('state');
+    if (!code) {
+      return;
+    }
+    const pkce = consumePkceSession();
+    if (!pkce.verifier || (pkce.state && pkce.state !== state)) {
+      return;
+    }
+    const redirectUri = `${url.origin}${url.pathname}`;
+    void exchangeAuthorizationCode({
+      code,
+      codeVerifier: pkce.verifier,
+      redirectUri,
+    })
+      .then((tokens) => {
+        setStoredOidcToken(tokens.access_token);
+        setOidcSignedIn(true);
+        url.searchParams.delete('code');
+        url.searchParams.delete('state');
+        url.searchParams.delete('session_state');
+        window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
+      })
+      .catch(() => {
+        // Ignore failed callback exchange and keep dev-token fallback.
+      });
+  }, [oidcConfigured]);
+
+  useEffect(() => {
+    if (import.meta.env.MODE === 'test' || backendMode !== 'gateway-live') {
+      setSessionRoles([]);
+      return;
+    }
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
+    if (!token) {
+      setSessionRoles([]);
+      return;
+    }
+    let cancelled = false;
+    void fetch('/api/v1/session', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (res) => {
+        if (cancelled || !res.ok) {
+          return;
+        }
+        const data = (await res.json()) as TenantSession;
+        const resolvedRoles =
+          data.roles !== undefined && data.roles.length > 0
+            ? data.roles
+            : data.role
+              ? [data.role]
+              : [activeRole];
+        setSessionRoles(resolvedRoles);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSessionRoles([]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSession.tenantId, activeRole, backendMode, oidcSignedIn]);
+
   useEffect(() => {
     if (import.meta.env.MODE === 'test') {
       return;
     }
-    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
     if (!token) {
       return;
     }
@@ -489,13 +635,13 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     return () => {
       cancelled = true;
     };
-  }, [activeSession.tenantId]);
+  }, [activeSession.tenantId, activeRole]);
 
   useEffect(() => {
     if (import.meta.env.MODE === 'test') {
       return;
     }
-    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
     if (!token) {
       setHydratedTenantId(activeSession.tenantId);
       return;
@@ -633,7 +779,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       cancelled = true;
       controller.abort();
     };
-  }, [activeSession.tenantId, stateFilter, searchTerm]);
+  }, [activeSession.tenantId, activeRole, stateFilter, searchTerm]);
 
   const tenantDisputes = useMemo(
     () => disputes.filter((d) => d.tenantId === activeSession.tenantId),
@@ -666,6 +812,70 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   const selectedDisputeId = selectedDispute?.id ?? null;
   const isSelectedDisputePersisted =
     selectedDisputeId !== null && persistedCaseIds.has(selectedDisputeId);
+
+  useEffect(() => {
+    if (activeSection === 'queue' && pendingFocusQueueSearchRef.current) {
+      pendingFocusQueueSearchRef.current = false;
+      const searchEl = document.getElementById('queue-search');
+      if (searchEl instanceof HTMLElement) {
+        searchEl.focus();
+      }
+    }
+  }, [activeSection]);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
+          return;
+        }
+      }
+
+      if (event.key === '/') {
+        event.preventDefault();
+        if (activeSection !== 'queue') {
+          pendingFocusQueueSearchRef.current = true;
+          pendingNavModeRef.current = 'push';
+          setActiveSection('queue');
+        } else {
+          const searchEl = document.getElementById('queue-search');
+          if (searchEl instanceof HTMLElement) {
+            searchEl.focus();
+          }
+        }
+        return;
+      }
+
+      if ((event.key === 'j' || event.key === 'k') && activeSection === 'queue') {
+        if (filteredDisputes.length === 0) {
+          return;
+        }
+        const currentIdx = filteredDisputes.findIndex((d) => d.id === selectedDisputeId);
+        const nextIdx =
+          event.key === 'j'
+            ? currentIdx < 0
+              ? 0
+              : Math.min(currentIdx + 1, filteredDisputes.length - 1)
+            : currentIdx <= 0
+              ? 0
+              : currentIdx - 1;
+        const nextCase = filteredDisputes[nextIdx];
+        if (nextCase !== undefined && nextCase.id !== selectedDisputeId) {
+          setSelectedCaseId(nextCase.id);
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activeSection, filteredDisputes, selectedDisputeId]);
 
   const urlCaseId =
     selectedCaseId !== null &&
@@ -754,6 +964,41 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     pendingNavModeRef.current = 'replace';
     setSelectedTenantId(tenantId);
     setSelectedCaseId(null);
+    setSessionRoles([]);
+  }
+
+  function handleSelectRole(role: AnalystRole) {
+    setActiveRole(role);
+    setSessionRoles([]);
+  }
+
+  async function handleOidcLogin() {
+    if (!oidcConfigured) {
+      return;
+    }
+    const verifier = generateCodeVerifier();
+    const state = crypto.randomUUID();
+    savePkceSession(verifier, state);
+    const challenge = await deriveCodeChallenge(verifier);
+    const redirectUri = `${window.location.origin}${window.location.pathname}`;
+    const authorizeUrl = buildAuthorizeUrl({
+      redirectUri,
+      codeChallenge: challenge,
+      state,
+    });
+    window.location.assign(authorizeUrl);
+  }
+
+  function handleOidcLogout() {
+    clearStoredOidcToken();
+    setOidcSignedIn(false);
+    setSessionRoles([]);
+    if (oidcConfigured) {
+      const logoutUrl = buildLogoutUrl({
+        postLogoutRedirectUri: `${window.location.origin}${window.location.pathname}`,
+      });
+      window.location.assign(logoutUrl);
+    }
   }
 
   useEffect(() => {
@@ -765,7 +1010,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     ) {
       return;
     }
-    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
     if (!token) {
       return;
     }
@@ -849,14 +1094,20 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     return () => {
       cancelled = true;
     };
-  }, [activeSession.tenantId, backendMode, selectedDisputeId, isSelectedDisputePersisted]);
+  }, [
+    activeSession.tenantId,
+    activeRole,
+    backendMode,
+    selectedDisputeId,
+    isSelectedDisputePersisted,
+  ]);
 
   useEffect(() => {
     if (import.meta.env.MODE === 'test' || backendMode !== 'gateway-live') {
       setSseStatus('local-only');
       return;
     }
-    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
     if (!token) {
       setSseStatus('local-only');
       return;
@@ -944,7 +1195,13 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         controller.abort();
       }
     };
-  }, [activeSession.tenantId, backendMode, selectedDisputeId, isSelectedDisputePersisted]);
+  }, [
+    activeSession.tenantId,
+    activeRole,
+    backendMode,
+    selectedDisputeId,
+    isSelectedDisputePersisted,
+  ]);
 
   function handleCreateDispute(request: CreateDisputeRequest) {
     const now = new Date();
@@ -987,7 +1244,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
 
     if (import.meta.env.MODE !== 'test') {
       const submittedTenantId = activeSession.tenantId;
-      const token = DEV_TOKEN_BY_TENANT[submittedTenantId];
+      const token = resolveAuthToken(submittedTenantId, activeRole);
       if (token) {
         void fetch('/api/v1/disputes', {
           method: 'POST',
@@ -1065,7 +1322,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   }
 
   async function syncSingleTransition(previousCase: DisputeCase, targetState: DisputeState) {
-    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
     if (!token || backendMode !== 'gateway-live' || !persistedCaseIds.has(previousCase.id)) {
       setTransitionNotice(
         `Case ${previousCase.externalReference} transitioned to ${targetState} (local mode).`,
@@ -1130,7 +1387,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       return;
     }
 
-    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
     if (!token || backendMode !== 'gateway-live' || !persistedCaseIds.has(caseId)) {
       for (const step of steps) {
         recordLocalTransition(caseId, step, new Date().toISOString());
@@ -1187,16 +1444,21 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     void advanceLiveCaseToAwaitingReview(caseId);
   }
 
-  function handleSubmitEvidence(submission: EvidenceSubmission) {
+  function appendLocalEvidenceArtifact(
+    caseId: string,
+    documentType: EvidenceSubmission['documentType'],
+    fileName: string,
+    rawText: string,
+  ): EvidenceDocument {
     const nowIso = new Date().toISOString();
-    const localOutcome = extractAndRedactLocally(submission.rawText);
+    const localOutcome = extractAndRedactLocally(rawText);
     const optimisticDoc: EvidenceDocument = {
       id: crypto.randomUUID(),
       tenantId: activeSession.tenantId,
-      caseId: submission.caseId,
-      documentType: submission.documentType,
-      fileName: submission.fileName,
-      objectKey: `tenants/${activeSession.tenantId}/cases/${submission.caseId}/${submission.fileName}`,
+      caseId,
+      documentType,
+      fileName,
+      objectKey: `tenants/${activeSession.tenantId}/cases/${caseId}/${fileName}`,
       redactedText: localOutcome.redactedText,
       maskedPanCount: localOutcome.maskedPanCount,
       piiRedactedCount: localOutcome.piiRedactedCount,
@@ -1209,11 +1471,11 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       {
         eventId: crypto.randomUUID(),
         tenantId: activeSession.tenantId,
-        caseId: submission.caseId,
+        caseId,
         eventType: 'document.evidence.extracted.v1',
         topic: 'document.evidence.extracted.v1',
         payloadJson: JSON.stringify({
-          documentType: submission.documentType,
+          documentType,
           maskedPanCount: localOutcome.maskedPanCount,
         }),
         status: 'PENDING',
@@ -1225,18 +1487,28 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       {
         eventId: crypto.randomUUID(),
         tenantId: activeSession.tenantId,
-        caseId: submission.caseId,
+        caseId,
         topic: 'document.evidence.extracted.v1',
-        summary: `Extracted ${submission.documentType} (${submission.fileName}) · Masked ${String(localOutcome.maskedPanCount)} PAN(s)`,
+        summary: `Extracted ${documentType} (${fileName}) · Masked ${String(localOutcome.maskedPanCount)} PAN(s)`,
         payloadJson: '{}',
         occurredAt: nowIso,
         ingestedAt: nowIso,
       },
       ...prev,
     ]);
+    return optimisticDoc;
+  }
+
+  function handleSubmitEvidence(submission: EvidenceSubmission) {
+    const optimisticDoc = appendLocalEvidenceArtifact(
+      submission.caseId,
+      submission.documentType,
+      submission.fileName,
+      submission.rawText,
+    );
 
     if (import.meta.env.MODE !== 'test') {
-      const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+      const token = resolveAuthToken(activeSession.tenantId, activeRole);
       if (token) {
         void fetch('/api/v1/documents/extract', {
           method: 'POST',
@@ -1276,6 +1548,68 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     }
   }
 
+  async function handleUploadEvidenceFile(upload: EvidenceFileUpload): Promise<void> {
+    const optimisticDoc = appendLocalEvidenceArtifact(
+      upload.caseId,
+      upload.documentType,
+      upload.fileName,
+      upload.fallbackRawText,
+    );
+
+    if (import.meta.env.MODE === 'test') {
+      return;
+    }
+
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
+    if (!token) {
+      return;
+    }
+
+    try {
+      const presignRes = await fetch('/api/v1/documents/presign', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          caseId: upload.caseId,
+          documentType: upload.documentType,
+          fileName: upload.fileName,
+          contentType: upload.contentType,
+        }),
+      });
+      if (!presignRes.ok) {
+        return;
+      }
+      const presigned = (await presignRes.json()) as PresignDocumentPayload;
+      const uploadRes = await fetch('/api/v1/documents/upload', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': crypto.randomUUID(),
+        },
+        body: JSON.stringify({
+          caseId: upload.caseId,
+          documentType: upload.documentType,
+          fileName: upload.fileName,
+          contentType: upload.contentType,
+          objectKey: presigned.objectKey,
+          contentBase64: upload.contentBase64,
+        }),
+      });
+      if (!uploadRes.ok) {
+        return;
+      }
+      const persisted = (await uploadRes.json()) as EvidenceDocument;
+      setBackendMode('gateway-live');
+      setEvidenceDocs((prev) => prev.map((d) => (d.id === optimisticDoc.id ? persisted : d)));
+    } catch {
+      // Keep local fallback extraction in standalone mode.
+    }
+  }
+
   function handleSimulateDlqFailure(caseId: string, customReason?: string) {
     const nowIso = new Date().toISOString();
     const reason = customReason ?? 'Simulated transient broker timeout';
@@ -1295,7 +1629,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     setDlqItems((prev) => [optimisticDlq, ...prev]);
 
     if (import.meta.env.MODE !== 'test') {
-      const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+      const token = resolveAuthToken(activeSession.tenantId, activeRole);
       if (token) {
         void fetch('/api/v1/notifications/events', {
           method: 'POST',
@@ -1364,7 +1698,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     }
 
     if (import.meta.env.MODE !== 'test') {
-      const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+      const token = resolveAuthToken(activeSession.tenantId, activeRole);
       if (token) {
         void fetch(`/api/v1/notifications/dlq/${dlqId}/replay`, {
           method: 'POST',
@@ -1409,7 +1743,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     setKnowledgeChunks(localMatches.length > 0 ? localMatches : SEED_KNOWLEDGE_CHUNKS);
 
     if (import.meta.env.MODE !== 'test') {
-      const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+      const token = resolveAuthToken(activeSession.tenantId, activeRole);
       if (token) {
         void fetch('/api/v1/knowledge/search', {
           method: 'POST',
@@ -1457,7 +1791,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     setKnowledgeChunks((prev) => [createdChunk, ...prev]);
 
     if (import.meta.env.MODE !== 'test') {
-      const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+      const token = resolveAuthToken(activeSession.tenantId, activeRole);
       if (token) {
         void fetch('/api/v1/knowledge/sources', {
           method: 'POST',
@@ -1557,7 +1891,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       return;
     }
 
-    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
     if (token) {
       void executeLiveTriageAndAdvance(dispute, caseDocs, token);
     }
@@ -1623,7 +1957,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     ]);
 
     if (import.meta.env.MODE !== 'test') {
-      const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+      const token = resolveAuthToken(activeSession.tenantId, activeRole);
       if (token) {
         if (persistedCaseIds.has(caseId) && isServerUuid(recommendationId)) {
           void fetch(
@@ -1707,7 +2041,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       return;
     }
 
-    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
     if (!token) {
       setTimelineEvents((prev) => [localEvent, ...prev]);
       setLivePushCount((count) => count + 1);
@@ -1872,7 +2206,8 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       (d) => d.tenantId === activeSession.tenantId && d.caseId === dispute.id,
     );
 
-    if (import.meta.env.MODE === 'test' || !DEV_TOKEN_BY_TENANT[activeSession.tenantId]) {
+    const copilotToken = resolveAuthToken(activeSession.tenantId, activeRole);
+    if (import.meta.env.MODE === 'test' || !copilotToken) {
       const local = buildLocalCopilotReply(dispute, trimmed, caseDocs.length, knowledgeChunks);
       const replyMsg: CopilotMessage = {
         id: copilotMsgId,
@@ -1891,10 +2226,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       return;
     }
 
-    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
-    if (!token) {
-      return;
-    }
+    const token = copilotToken;
     const placeholderMsg: CopilotMessage = {
       id: copilotMsgId,
       role: 'copilot',
@@ -1916,7 +2248,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       setEvalReport(buildLocalGoldenEvalReport());
       return;
     }
-    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
     if (!token) {
       setEvalReport(buildLocalGoldenEvalReport());
       return;
@@ -1957,7 +2289,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       setStormReport(localReport);
       return;
     }
-    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
     if (!token) {
       setStormReport(localReport);
       return;
@@ -2047,7 +2379,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     ) {
       return;
     }
-    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
     if (!token) {
       return;
     }
@@ -2134,6 +2466,17 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         dlqCount={tenantDlqItems.length}
         knowledgeCount={knowledgeChunks.length}
         totalDisputesCount={unfilteredTenantTotalDisputes}
+        activeRole={activeRole}
+        onSelectRole={handleSelectRole}
+        themePreference={themePreference}
+        onSelectTheme={setThemePreference}
+        oidcConfigured={oidcConfigured}
+        oidcSignedIn={oidcSignedIn}
+        onOidcLogin={() => {
+          void handleOidcLogin();
+        }}
+        onOidcLogout={handleOidcLogout}
+        sessionRoles={activeRoles}
         onSelectSection={handleNavigateSection}
         onSelectTenant={handleSelectTenant}
         onSelectCase={handleSelectCase}
@@ -2223,6 +2566,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
           <CaseLifecycleStepper
             dispute={selectedDispute}
             isAdvancing={isAdvancingCase}
+            canSettleOutcome={hasSupervisorRole}
             onAdvanceToAwaitingReview={handleAdvanceToAwaitingReview}
             onTransitionState={handleTransitionState}
           />
@@ -2264,6 +2608,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
               selectedDispute={selectedDispute}
               evidenceDocs={caseEvidenceDocs}
               onSubmitEvidence={handleSubmitEvidence}
+              onUploadEvidenceFile={handleUploadEvidenceFile}
             />
           ) : null}
 
@@ -2295,6 +2640,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
                 selectedDispute ? (copilotMessagesByCase[selectedDispute.id] ?? []) : []
               }
               isCopilotStreaming={copilotStreamingCaseId === selectedDispute?.id}
+              evidenceDocs={caseEvidenceDocs}
               onRunAgentTriage={handleRunAgentTriage}
               onAdvanceToAwaitingReview={handleAdvanceToAwaitingReview}
               onSubmitHumanDecision={handleSubmitHumanDecision}

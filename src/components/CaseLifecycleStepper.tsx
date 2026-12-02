@@ -4,6 +4,7 @@ import { isPreReviewState } from '../utils/disputeStateMachine';
 export interface CaseLifecycleStepperProps {
   readonly dispute: DisputeCase;
   readonly isAdvancing: boolean;
+  readonly canSettleOutcome?: boolean;
   readonly onAdvanceToAwaitingReview: (caseId: string) => void;
   readonly onTransitionState: (caseId: string, targetState: DisputeState) => void;
 }
@@ -42,6 +43,7 @@ function buildLifecycleStages(currentState: DisputeState): readonly DisputeState
 export function CaseLifecycleStepper({
   dispute,
   isAdvancing,
+  canSettleOutcome = true,
   onAdvanceToAwaitingReview,
   onTransitionState,
 }: CaseLifecycleStepperProps) {
@@ -132,6 +134,8 @@ export function CaseLifecycleStepper({
             <>
               <button
                 type="button"
+                disabled={!canSettleOutcome}
+                title={canSettleOutcome ? undefined : 'Requires TEAM_LEAD role'}
                 onClick={() => {
                   onTransitionState(dispute.id, 'WON');
                 }}
@@ -143,13 +147,16 @@ export function CaseLifecycleStepper({
                   color: '#15803d',
                   fontSize: '0.75rem',
                   fontWeight: 600,
-                  cursor: 'pointer',
+                  cursor: canSettleOutcome ? 'pointer' : 'not-allowed',
+                  opacity: canSettleOutcome ? 1 : 0.5,
                 }}
               >
                 Mark WON
               </button>
               <button
                 type="button"
+                disabled={!canSettleOutcome}
+                title={canSettleOutcome ? undefined : 'Requires TEAM_LEAD role'}
                 onClick={() => {
                   onTransitionState(dispute.id, 'LOST');
                 }}
@@ -161,11 +168,23 @@ export function CaseLifecycleStepper({
                   color: '#b91c1c',
                   fontSize: '0.75rem',
                   fontWeight: 600,
-                  cursor: 'pointer',
+                  cursor: canSettleOutcome ? 'pointer' : 'not-allowed',
+                  opacity: canSettleOutcome ? 1 : 0.5,
                 }}
               >
                 Mark LOST
               </button>
+              {!canSettleOutcome ? (
+                <span
+                  style={{
+                    fontSize: '0.75rem',
+                    color: 'var(--diq-muted)',
+                    alignSelf: 'center',
+                  }}
+                >
+                  Requires TEAM_LEAD role
+                </span>
+              ) : null}
             </>
           ) : null}
         </div>

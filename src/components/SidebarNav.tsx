@@ -1,7 +1,9 @@
 import type {
+  AnalystRole,
   DisputeCase,
   SseConnectionState,
   TenantSession,
+  ThemePreference,
   WorkspaceSection,
 } from '../types/dispute';
 
@@ -19,6 +21,15 @@ export interface SidebarNavProps {
   readonly dlqCount: number;
   readonly knowledgeCount: number;
   readonly totalDisputesCount?: number | null;
+  readonly activeRole?: AnalystRole;
+  readonly onSelectRole?: (role: AnalystRole) => void;
+  readonly themePreference?: ThemePreference;
+  readonly onSelectTheme?: (theme: ThemePreference) => void;
+  readonly oidcConfigured?: boolean;
+  readonly oidcSignedIn?: boolean;
+  readonly onOidcLogin?: () => void;
+  readonly onOidcLogout?: () => void;
+  readonly sessionRoles?: readonly string[];
   readonly onSelectSection: (section: WorkspaceSection) => void;
   readonly onSelectTenant: (tenantId: string) => void;
   readonly onSelectCase: (caseId: string) => void;
@@ -45,10 +56,26 @@ export function SidebarNav({
   dlqCount,
   knowledgeCount,
   totalDisputesCount = null,
+  activeRole = 'TEAM_LEAD',
+  onSelectRole,
+  themePreference = 'system',
+  onSelectTheme,
+  oidcConfigured = false,
+  oidcSignedIn = false,
+  onOidcLogin,
+  onOidcLogout,
+  sessionRoles,
   onSelectSection,
   onSelectTenant,
   onSelectCase,
 }: SidebarNavProps) {
+  const effectiveRolesLabel =
+    sessionRoles !== undefined && sessionRoles.length > 0 ? sessionRoles.join(', ') : activeRole;
+  const themeOptions: readonly { readonly value: ThemePreference; readonly label: string }[] = [
+    { value: 'system', label: 'System' },
+    { value: 'light', label: 'Light' },
+    { value: 'dark', label: 'Dark' },
+  ];
   const caseNavItems: readonly NavItemConfig[] = [
     {
       id: 'queue',
@@ -168,8 +195,35 @@ export function SidebarNav({
           </span>
         </div>
         <p style={{ margin: '0.25rem 0 0', fontSize: '0.75rem', color: 'var(--diq-muted)' }}>
-          {activeSession.analystEmail} ({activeSession.role})
+          {activeSession.analystEmail} ({effectiveRolesLabel})
         </p>
+        {oidcConfigured ? (
+          <div style={{ marginTop: '0.45rem' }}>
+            {oidcSignedIn ? (
+              <button
+                type="button"
+                className="diq-btn"
+                style={{ width: '100%', padding: '0.3rem 0.5rem', fontSize: '0.75rem' }}
+                onClick={() => {
+                  onOidcLogout?.();
+                }}
+              >
+                Sign Out (OIDC)
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="diq-btn"
+                style={{ width: '100%', padding: '0.3rem 0.5rem', fontSize: '0.75rem' }}
+                onClick={() => {
+                  onOidcLogin?.();
+                }}
+              >
+                Sign In (OIDC)
+              </button>
+            )}
+          </div>
+        ) : null}
       </div>
 
       <div
@@ -234,6 +288,63 @@ export function SidebarNav({
             ))}
           </select>
         </div>
+
+        <div>
+          <label
+            htmlFor="role-select"
+            style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
+          >
+            Active Role
+          </label>
+          <select
+            id="role-select"
+            value={activeRole}
+            onChange={(e) => {
+              onSelectRole?.(e.target.value as AnalystRole);
+            }}
+            style={{
+              width: '100%',
+              padding: '0.4rem 0.5rem',
+              borderRadius: 6,
+              border: '1px solid var(--diq-border)',
+              backgroundColor: 'var(--diq-bg)',
+              color: 'var(--diq-text)',
+              fontSize: '0.8125rem',
+            }}
+          >
+            <option value="TEAM_LEAD">Team Lead (Full Settlement)</option>
+            <option value="DISPUTE_ANALYST">Analyst (Triage Only)</option>
+          </select>
+        </div>
+
+        <fieldset
+          aria-label="Color Theme"
+          style={{
+            border: '1px solid var(--diq-border)',
+            borderRadius: 6,
+            padding: '0.45rem 0.5rem',
+            margin: 0,
+          }}
+        >
+          <legend style={{ fontSize: '0.75rem', fontWeight: 600, padding: '0 0.25rem' }}>
+            Color Theme
+          </legend>
+          <div style={{ display: 'flex', gap: '0.35rem' }}>
+            {themeOptions.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                className="diq-theme-btn"
+                aria-pressed={themePreference === opt.value}
+                onClick={() => {
+                  onSelectTheme?.(opt.value);
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
 
         <div>
           <label
