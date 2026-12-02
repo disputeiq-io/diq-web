@@ -1,12 +1,22 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import indexHtml from '../index.html?raw';
 import { App } from './App';
 import { PolicyRulebookView } from './components/PolicyRulebookView';
 import { TriageQueueView } from './components/TriageQueueView';
 import type { DisputeCase } from './types/dispute';
 
+const faviconSvgModules = import.meta.glob<string>('../public/favicon.svg', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
+
 describe('App multi-view sidebar workspace', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
   it('renders active tenant queue and mTLS status in sidebar shell', () => {
     render(<App />);
 
@@ -352,5 +362,155 @@ describe('App multi-view sidebar workspace', () => {
       fireEvent.scroll(scrollBox);
     }
     expect(screen.getByText('Showing 30 of 35 cases')).toBeInTheDocument();
+  });
+
+  it('normalizes root pathname to /queue and sets descriptive document.title on mount', () => {
+    render(<App />);
+
+    expect(window.location.pathname).toBe('/queue');
+    expect(document.title).toContain('Triage Queue');
+  });
+
+  it('updates window.location.pathname and document.title when navigating via sidebar buttons', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: /File Dispute/i }));
+    expect(window.location.pathname).toBe('/file-dispute');
+    expect(document.title).toContain('File Dispute');
+
+    fireEvent.click(screen.getByRole('button', { name: /Policy Rulebook/i }));
+    expect(window.location.pathname).toBe('/policy-rulebook');
+    expect(document.title).toContain('Policy Rulebook');
+
+    fireEvent.click(screen.getByRole('button', { name: /Quality & Resilience Lab/i }));
+    expect(window.location.pathname).toBe('/quality-lab');
+    expect(document.title).toContain('Quality & Resilience Lab');
+
+    fireEvent.click(screen.getByRole('button', { name: /Evidence IDP Lab/i }));
+    expect(window.location.pathname).toBe('/cases/a1000001-0000-4000-8000-000000000001/evidence');
+    expect(document.title).toContain('Evidence IDP Lab');
+
+    fireEvent.click(screen.getByRole('button', { name: /Events & DLQ/i }));
+    expect(window.location.pathname).toBe('/cases/a1000001-0000-4000-8000-000000000001/events');
+    expect(document.title).toContain('Events & DLQ');
+
+    fireEvent.click(screen.getByRole('button', { name: /AI Triage & Copilot/i }));
+    expect(window.location.pathname).toBe('/cases/a1000001-0000-4000-8000-000000000001/ai-triage');
+    expect(document.title).toContain('AI Triage & Copilot');
+  });
+
+  it('navigates directly to /cases/:id/ai-triage when clicking Review Case on NET-ALPHA-9043', () => {
+    render(<App />);
+
+    const row = screen.getByRole('button', { name: 'NET-ALPHA-9043' }).closest('tr');
+    expect(row).not.toBeNull();
+    if (row) {
+      fireEvent.click(within(row).getByRole('button', { name: 'Review Case' }));
+    }
+
+    expect(window.location.pathname).toBe('/cases/a1000002-0000-4000-8000-000000000002/ai-triage');
+    expect(document.title).toContain('NET-ALPHA-9043');
+    expect(document.title).toContain('AI Triage & Copilot');
+  });
+
+  it('renders deep-linked Platform and case-scoped routes directly on initial mount', () => {
+    window.history.replaceState(null, '', '/policy-rulebook');
+    const firstRender = render(<App />);
+
+    expect(screen.getByRole('button', { name: 'Search Rulebook' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/policy-rulebook');
+    firstRender.unmount();
+
+    window.history.replaceState(null, '', '/cases/a1000004-0000-4000-8000-000000000004/ai-triage');
+    render(<App />);
+
+    expect(window.location.pathname).toBe('/cases/a1000004-0000-4000-8000-000000000004/ai-triage');
+    expect(screen.getByText(/Current State: FILED/)).toBeInTheDocument();
+    expect(document.title).toContain('NET-ALPHA-9045');
+  });
+
+  it('syncs active view and selected case on browser popstate events', () => {
+    render(<App />);
+
+    window.history.replaceState(null, '', '/quality-lab');
+    fireEvent(window, new PopStateEvent('popstate'));
+
+    expect(screen.getByRole('tab', { name: /Golden AI Eval Gate/i })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/quality-lab');
+
+    window.history.replaceState(null, '', '/cases/a1000002-0000-4000-8000-000000000002/evidence');
+    fireEvent(window, new PopStateEvent('popstate'));
+
+    expect(screen.getByLabelText('Load Sample Document')).toBeInTheDocument();
+    expect(screen.getByText(/Current State: EVIDENCE_COLLECTION/)).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/cases/a1000002-0000-4000-8000-000000000002/evidence');
+
+    window.history.replaceState({ tenantId: '11111111-1111-1111-1111-111111111111' }, '', '/queue');
+    fireEvent(
+      window,
+      new PopStateEvent('popstate', {
+        state: { tenantId: '11111111-1111-1111-1111-111111111111' },
+      }),
+    );
+
+    expect(window.location.pathname).toBe('/queue');
+    expect(screen.getByText(/Selected Case: NET-ALPHA-9043/)).toBeInTheDocument();
+  });
+
+  it('declares SVG favicon link in index.html and ships public/favicon.svg', () => {
+    expect(indexHtml).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg"');
+    const faviconSvg = faviconSvgModules['../public/favicon.svg'];
+    expect(faviconSvg).toBeDefined();
+    expect(faviconSvg).toContain('<svg');
+  });
+
+  it('restores tenant context on popstate without writing redundant history entries', () => {
+    render(<App />);
+
+    // Navigate to a case-scoped view under Issuer Alpha (records history state with tenantId)
+    fireEvent.click(screen.getByRole('button', { name: /AI Triage & Copilot/i }));
+    const alphaState = window.history.state as { readonly tenantId?: string } | null;
+    expect(alphaState?.tenantId).toBe('11111111-1111-1111-1111-111111111111');
+    expect(window.location.pathname).toBe('/cases/a1000001-0000-4000-8000-000000000001/ai-triage');
+
+    // Switch tenant to Acquirer Beta while on case-scoped view -> replaces URL with Beta case
+    const replaceSpy = vi.spyOn(window.history, 'replaceState');
+    const pushSpy = vi.spyOn(window.history, 'pushState');
+    fireEvent.change(screen.getByLabelText('Active Tenant'), {
+      target: { value: '22222222-2222-2222-2222-222222222222' },
+    });
+    expect(window.location.pathname).toBe('/cases/b2000001-0000-4000-8000-000000000001/ai-triage');
+    expect(replaceSpy).toHaveBeenCalled();
+
+    // Clicking the already active section is a no-op and must not arm pushState
+    const pushCallsBeforeNoOp = pushSpy.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: /AI Triage & Copilot/i }));
+    expect(pushSpy).toHaveBeenCalledTimes(pushCallsBeforeNoOp);
+
+    // Simulate browser Back to Issuer Alpha's route + state -> emits zero push/replace calls
+    const pushCountBeforePop = pushSpy.mock.calls.length;
+    const replaceCountBeforePop = replaceSpy.mock.calls.length;
+    window.history.replaceState(
+      { tenantId: '11111111-1111-1111-1111-111111111111' },
+      '',
+      '/cases/a1000001-0000-4000-8000-000000000001/ai-triage',
+    );
+    const replaceCountAfterSimulateNav = replaceSpy.mock.calls.length;
+    fireEvent(
+      window,
+      new PopStateEvent('popstate', {
+        state: { tenantId: '11111111-1111-1111-1111-111111111111' },
+      }),
+    );
+
+    expect(pushSpy).toHaveBeenCalledTimes(pushCountBeforePop);
+    expect(replaceSpy).toHaveBeenCalledTimes(replaceCountAfterSimulateNav);
+    expect(replaceCountAfterSimulateNav).toBe(replaceCountBeforePop + 1);
+    expect(screen.getByLabelText('Active Tenant')).toHaveValue(
+      '11111111-1111-1111-1111-111111111111',
+    );
+    expect(window.location.pathname).toBe('/cases/a1000001-0000-4000-8000-000000000001/ai-triage');
+    replaceSpy.mockRestore();
+    pushSpy.mockRestore();
   });
 });
