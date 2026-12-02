@@ -559,11 +559,14 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
             }
 
             const activeSelectedId = selectedCaseIdRef.current;
+            const isSeedCaseSelected =
+              activeSelectedId !== null && INITIAL_DISPUTES.some((d) => d.id === activeSelectedId);
             let mergedItems: readonly DisputeCase[] = items;
 
             if (
               isUnfiltered &&
               activeSelectedId !== null &&
+              !isSeedCaseSelected &&
               !items.some((d) => d.id === activeSelectedId)
             ) {
               try {
