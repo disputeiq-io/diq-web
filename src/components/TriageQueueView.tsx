@@ -102,11 +102,12 @@ export function TriageQueueView({
       return;
     }
     if (el.scrollHeight <= el.clientHeight + 24) {
-      if (visibleCount < filteredDisputes.length) {
+      if (visibleCount < filteredDisputes.length || hasMoreServerRows) {
         setVisibleCount((prev) =>
           hasMoreServerRows ? prev + pageSize : Math.min(prev + pageSize, filteredDisputes.length),
         );
-      } else if (hasMoreServerRows && onLoadMore) {
+      }
+      if (visibleCount >= filteredDisputes.length && hasMoreServerRows && onLoadMore) {
         onLoadMore();
       }
     }
@@ -114,7 +115,7 @@ export function TriageQueueView({
 
   function loadNextBatch() {
     const nextVisible = visibleCount + pageSize;
-    if (visibleCount < filteredDisputes.length) {
+    if (visibleCount < filteredDisputes.length || hasMoreServerRows) {
       setVisibleCount((prev) =>
         hasMoreServerRows ? prev + pageSize : Math.min(prev + pageSize, filteredDisputes.length),
       );

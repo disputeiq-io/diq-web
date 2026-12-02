@@ -760,4 +760,81 @@ describe('App multi-view sidebar workspace', () => {
 
     expect(screen.queryByText(/Analyst Decision & Feedback Audit/i)).not.toBeInTheDocument();
   });
+
+  it('reveals newly fetched server cursor page rows when pageSize equals loaded row count', () => {
+    const makeRows = (count: number): DisputeCase[] =>
+      Array.from({ length: count }, (_, idx) => ({
+        id: `page-row-${String(idx + 1)}`,
+        tenantId: '11111111-1111-1111-1111-111111111111',
+        externalReference: `CURSOR-ROW-${String(idx + 1).padStart(3, '0')}`,
+        cardNetwork: 'CARDNET_SYNTH',
+        reasonCode: '10.4-CARD-ABSENT-FRAUD',
+        amountCents: 10000,
+        currency: 'USD',
+        merchantName: `Cursor Merchant ${String(idx + 1)}`,
+        cardholderClaim: 'Claim.',
+        state: 'FILED',
+        responseDeadline: '2026-12-30T00:00:00.000Z',
+        createdAt: '2026-11-29T00:00:00.000Z',
+      }));
+
+    const pageOne = makeRows(25);
+    const pageTwoCombined = makeRows(50);
+    const onLoadMore = vi.fn();
+
+    const { container, rerender } = render(
+      <TriageQueueView
+        tenantName="Issuer Alpha"
+        tenantDisputes={pageOne}
+        filteredDisputes={pageOne}
+        selectedDispute={pageOne[0]}
+        stateFilter="ALL"
+        searchTerm=""
+        evidenceCount={0}
+        outboxCount={0}
+        pageSize={25}
+        totalServerCount={50}
+        hasMoreServerRows={true}
+        onLoadMore={onLoadMore}
+        onSearchChange={vi.fn()}
+        onStateFilterChange={vi.fn()}
+        onSelectCase={vi.fn()}
+        onNavigateSection={vi.fn()}
+      />,
+    );
+
+    const scrollBox = container.querySelector<HTMLElement>('.diq-table-scroll');
+    expect(scrollBox).not.toBeNull();
+    if (scrollBox) {
+      Object.defineProperty(scrollBox, 'scrollHeight', { value: 1400, configurable: true });
+      Object.defineProperty(scrollBox, 'clientHeight', { value: 400, configurable: true });
+      Object.defineProperty(scrollBox, 'scrollTop', { value: 980, configurable: true });
+      fireEvent.scroll(scrollBox);
+    }
+
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <TriageQueueView
+        tenantName="Issuer Alpha"
+        tenantDisputes={pageTwoCombined}
+        filteredDisputes={pageTwoCombined}
+        selectedDispute={pageTwoCombined[0]}
+        stateFilter="ALL"
+        searchTerm=""
+        evidenceCount={0}
+        outboxCount={0}
+        pageSize={25}
+        totalServerCount={50}
+        hasMoreServerRows={false}
+        onLoadMore={onLoadMore}
+        onSearchChange={vi.fn()}
+        onStateFilterChange={vi.fn()}
+        onSelectCase={vi.fn()}
+        onNavigateSection={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Showing 50 of 50 cases')).toBeInTheDocument();
+  });
 });
