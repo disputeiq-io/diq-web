@@ -43,11 +43,21 @@ export function PolicyRagAndAiView({
   onSendCopilotQuestion,
 }: PolicyRagAndAiViewProps) {
   const [activeTab, setActiveTab] = useState<AiTriageTab>('triage');
-  const [editedDraft, setEditedDraft] = useState(activeRecommendation?.representmentDraft ?? '');
+  const recId = activeRecommendation?.recommendationId;
+  const recDraft = activeRecommendation?.representmentDraft;
+  const feedbackRecId = analystFeedback?.recommendationId;
+  const feedbackFinalDraft = analystFeedback?.finalDraft;
+
+  const syncedDraft =
+    recId !== undefined && feedbackRecId === recId && feedbackFinalDraft !== undefined
+      ? feedbackFinalDraft
+      : (recDraft ?? '');
+
+  const [editedDraft, setEditedDraft] = useState(syncedDraft);
 
   useEffect(() => {
-    setEditedDraft(activeRecommendation?.representmentDraft ?? '');
-  }, [activeRecommendation?.recommendationId, activeRecommendation?.representmentDraft]);
+    setEditedDraft(syncedDraft);
+  }, [syncedDraft]);
 
   const originalDraft = activeRecommendation?.representmentDraft ?? '';
   const isDraftEdited =
@@ -349,6 +359,9 @@ export function PolicyRagAndAiView({
                             ? `+${String(analystFeedback.charDelta)}`
                             : String(analystFeedback.charDelta)}{' '}
                           chars)
+                          {analystFeedback.reviewerId
+                            ? ` · Reviewer: ${analystFeedback.reviewerId}`
+                            : null}
                         </div>
                       ) : null}
                     </div>

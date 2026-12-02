@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import indexHtml from '../index.html?raw';
 import { App } from './App';
+import { PolicyRagAndAiView } from './components/PolicyRagAndAiView';
 import { PolicyRulebookView } from './components/PolicyRulebookView';
 import { TriageQueueView } from './components/TriageQueueView';
-import type { DisputeCase } from './types/dispute';
+import type { AgentTriageResult, AnalystFeedbackRecord, DisputeCase } from './types/dispute';
+import { buildDisputeQueryParams, isServerUuid } from './utils/disputeApi';
 
 const faviconSvgModules = import.meta.glob<string>('../public/favicon.svg', {
   query: '?raw',
@@ -512,5 +514,160 @@ describe('App multi-view sidebar workspace', () => {
     expect(window.location.pathname).toBe('/cases/a1000001-0000-4000-8000-000000000001/ai-triage');
     replaceSpy.mockRestore();
     pushSpy.mockRestore();
+  });
+
+  it('displays server total count in TriageQueueView and triggers onLoadMore on scroll to bottom', () => {
+    const pageOneDisputes: DisputeCase[] = Array.from({ length: 20 }, (_, idx) => ({
+      id: `case-srv-${String(idx + 1)}`,
+      tenantId: '11111111-1111-1111-1111-111111111111',
+      externalReference: `SRV-CASE-${String(idx + 1).padStart(3, '0')}`,
+      cardNetwork: 'CARDNET_SYNTH',
+      reasonCode: '10.4-CARD-ABSENT-FRAUD',
+      amountCents: 12500,
+      currency: 'USD',
+      merchantName: `Server Merchant ${String(idx + 1)}`,
+      cardholderClaim: 'Unrecognized online purchase.',
+      state: 'FILED',
+      responseDeadline: '2026-12-30T00:00:00.000Z',
+      createdAt: '2026-11-29T00:00:00.000Z',
+    }));
+    const onLoadMore = vi.fn();
+
+    const { container } = render(
+      <TriageQueueView
+        tenantName="Issuer Alpha"
+        tenantDisputes={pageOneDisputes}
+        filteredDisputes={pageOneDisputes}
+        selectedDispute={pageOneDisputes[0]}
+        stateFilter="ALL"
+        searchTerm=""
+        evidenceCount={0}
+        outboxCount={0}
+        totalServerCount={30}
+        hasMoreServerRows={true}
+        onLoadMore={onLoadMore}
+        onSearchChange={vi.fn()}
+        onStateFilterChange={vi.fn()}
+        onSelectCase={vi.fn()}
+        onNavigateSection={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Showing 20 of 30 cases')).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: /Triage Queue — Issuer Alpha \(20 \/ 30\)/ }),
+    ).toBeInTheDocument();
+
+    const scrollBox = container.querySelector<HTMLElement>('.diq-table-scroll');
+    expect(scrollBox).not.toBeNull();
+    if (scrollBox) {
+      Object.defineProperty(scrollBox, 'scrollHeight', { value: 1200, configurable: true });
+      Object.defineProperty(scrollBox, 'clientHeight', { value: 400, configurable: true });
+      Object.defineProperty(scrollBox, 'scrollTop', { value: 780, configurable: true });
+      fireEvent.scroll(scrollBox);
+    }
+
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('hydrates PolicyRagAndAiView draft editor from persisted analystFeedback and renders reviewerId', () => {
+    const dispute: DisputeCase = {
+      id: 'c1000001-0000-4000-8000-000000000001',
+      tenantId: '11111111-1111-1111-1111-111111111111',
+      externalReference: 'NET-ALPHA-PERSISTED',
+      cardNetwork: 'CARDNET_SYNTH',
+      reasonCode: '10.4-CARD-ABSENT-FRAUD',
+      amountCents: 24500,
+      currency: 'USD',
+      merchantName: 'Cloud Hosting Co',
+      cardholderClaim: 'Disputed subscription charge.',
+      state: 'RESPONDED',
+      responseDeadline: '2026-12-30T00:00:00.000Z',
+      createdAt: '2026-11-29T00:00:00.000Z',
+    };
+    const rec: AgentTriageResult = {
+      recommendationId: 'd1000001-0000-4000-8000-000000000001',
+      tenantId: dispute.tenantId,
+      caseId: dispute.id,
+      reasonCode: dispute.reasonCode,
+      decision: 'RECOMMEND_REPRESENTMENT',
+      confidenceScore: 0.94,
+      groundednessScore: 1.0,
+      citationPrecision: 1.0,
+      promptVersion: 'triage-v1',
+      evidenceGaps: [],
+      representmentDraft: 'Original AI representment draft.',
+      citations: [
+        {
+          ruleCode: 'RULE-VISA-10.4-CE30',
+          title: 'CE 3.0 Remedy',
+          snippet: 'Prior undisputed transactions.',
+        },
+      ],
+      stepTraces: [],
+      createdAt: '2026-11-29T00:05:00.000Z',
+    };
+    const feedback: AnalystFeedbackRecord = {
+      reviewId: 'e1000001-0000-4000-8000-000000000001',
+      caseId: dispute.id,
+      recommendationId: rec.recommendationId,
+      action: 'EDITED_BY_ANALYST',
+      targetState: 'RESPONDED',
+      originalDraft: 'Original AI representment draft.',
+      finalDraft: 'Persisted analyst edited representment draft with tracking ID.',
+      wasEdited: true,
+      charDelta: 25,
+      reviewerId: 'alice@alpha.example',
+      submittedAt: '2026-11-29T00:10:00.000Z',
+    };
+
+    render(
+      <PolicyRagAndAiView
+        selectedDispute={dispute}
+        activeRecommendation={rec}
+        isAdvancingCase={false}
+        analystFeedback={feedback}
+        copilotMessages={[]}
+        isCopilotStreaming={false}
+        onRunAgentTriage={vi.fn()}
+        onAdvanceToAwaitingReview={vi.fn()}
+        onSubmitHumanDecision={vi.fn()}
+        onSendCopilotQuestion={vi.fn()}
+      />,
+    );
+
+    const draftEditor = screen.getByLabelText<HTMLTextAreaElement>(
+      /Grounded Representment Package \(Editable Before Approval\)/i,
+    );
+    expect(draftEditor.value).toBe(
+      'Persisted analyst edited representment draft with tracking ID.',
+    );
+    expect(screen.getByText(/EDITED_BY_ANALYST/)).toBeInTheDocument();
+    expect(screen.getByText(/Reviewer: alice@alpha\.example/)).toBeInTheDocument();
+  });
+
+  it('serializes cursor, limit, state, and search query params via buildDisputeQueryParams', () => {
+    expect(
+      buildDisputeQueryParams({
+        limit: 25,
+        cursor: null,
+        stateFilter: 'ALL',
+        searchTerm: '   ',
+      }),
+    ).toBe('limit=25');
+
+    expect(
+      buildDisputeQueryParams({
+        limit: 25,
+        cursor: '2026-12-01T00:00:00Z|a1000001-0000-4000-8000-000000000001',
+        stateFilter: 'AWAITING_REVIEW',
+        searchTerm: '  acme cloud  ',
+      }),
+    ).toBe(
+      'limit=25&state=AWAITING_REVIEW&q=acme+cloud&cursor=2026-12-01T00%3A00%3A00Z%7Ca1000001-0000-4000-8000-000000000001',
+    );
+
+    expect(isServerUuid('d1000001-0000-4000-8000-000000000001')).toBe(true);
+    expect(isServerUuid('rec-local-123')).toBe(false);
   });
 });

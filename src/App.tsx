@@ -40,6 +40,7 @@ import type {
   TimelineEvent,
   WorkspaceSection,
 } from './types/dispute';
+import { buildDisputeQueryParams, isServerUuid } from './utils/disputeApi';
 import {
   ALLOWED_TRANSITIONS,
   canTransition,
@@ -68,6 +69,9 @@ const DEV_TOKEN_BY_TENANT: Record<string, string> = {
 
 interface DisputeListPayload {
   readonly items?: readonly DisputeCase[];
+  readonly nextCursor?: string | null;
+  readonly hasMore?: boolean;
+  readonly totalCount?: number;
 }
 
 interface OutboxListPayload {
@@ -428,9 +432,17 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [transitionNotice, setTransitionNotice] = useState<string | null>(null);
   const [isAdvancingCase, setIsAdvancingCase] = useState(false);
+  const [disputesNextCursor, setDisputesNextCursor] = useState<string | null>(null);
+  const [hasMoreServerDisputes, setHasMoreServerDisputes] = useState(false);
+  const [totalServerDisputes, setTotalServerDisputes] = useState<number | null>(null);
+  const [isLoadingMoreDisputes, setIsLoadingMoreDisputes] = useState(false);
+  const isLoadingMoreDisputesRef = useRef(false);
+  const fetchGenerationRef = useRef(0);
 
   const disputesRef = useRef(disputes);
   disputesRef.current = disputes;
+  const selectedCaseIdRef = useRef(selectedCaseId);
+  selectedCaseIdRef.current = selectedCaseId;
 
   const activeSession = useMemo(
     () => TENANT_SESSIONS.find((s) => s.tenantId === selectedTenantId) ?? DEFAULT_SESSION,
@@ -438,8 +450,43 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   );
   const activeTenantIdRef = useRef(activeSession.tenantId);
   activeTenantIdRef.current = activeSession.tenantId;
+  const prevQueryContextRef = useRef({
+    tenantId: activeSession.tenantId,
+    stateFilter,
+    searchTerm,
+  });
   const isActiveTenantHydrated =
     import.meta.env.MODE === 'test' || hydratedTenantId === activeSession.tenantId;
+
+  useEffect(() => {
+    if (import.meta.env.MODE === 'test') {
+      return;
+    }
+    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    if (!token) {
+      return;
+    }
+    let cancelled = false;
+    const headers = { Authorization: `Bearer ${token}` };
+
+    void fetch('/api/v1/knowledge/chunks', { headers })
+      .then(async (knowledgeRes) => {
+        if (cancelled || !knowledgeRes.ok) {
+          return;
+        }
+        const kData = (await knowledgeRes.json()) as KnowledgeListPayload;
+        if (kData.items !== undefined && kData.items.length > 0) {
+          setKnowledgeChunks(kData.items);
+        }
+      })
+      .catch(() => {
+        // Offline seed mode.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSession.tenantId]);
 
   useEffect(() => {
     if (import.meta.env.MODE === 'test') {
@@ -450,14 +497,46 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       setHydratedTenantId(activeSession.tenantId);
       return;
     }
+
+    const prevCtx = prevQueryContextRef.current;
+    const onlySearchChanged =
+      prevCtx.tenantId === activeSession.tenantId &&
+      prevCtx.stateFilter === stateFilter &&
+      prevCtx.searchTerm !== searchTerm;
+    const tenantChanged = prevCtx.tenantId !== activeSession.tenantId;
+    prevQueryContextRef.current = {
+      tenantId: activeSession.tenantId,
+      stateFilter,
+      searchTerm,
+    };
+
+    fetchGenerationRef.current += 1;
+    const generation = fetchGenerationRef.current;
+    isLoadingMoreDisputesRef.current = false;
+    setIsLoadingMoreDisputes(false);
+    if (tenantChanged) {
+      setDisputesNextCursor(null);
+      setHasMoreServerDisputes(false);
+      setTotalServerDisputes(null);
+    }
+
     let cancelled = false;
+    const controller = new AbortController();
+    const isStale = () => cancelled || generation !== fetchGenerationRef.current;
     const headers = { Authorization: `Bearer ${token}` };
-    void Promise.all([
-      fetch('/api/v1/disputes', { headers }),
-      fetch('/api/v1/knowledge/chunks', { headers }),
-    ])
-      .then(async ([disputesRes, knowledgeRes]) => {
-        if (cancelled) {
+
+    async function loadPageOne() {
+      const params = buildDisputeQueryParams({
+        limit: 25,
+        stateFilter,
+        searchTerm,
+      });
+      try {
+        const disputesRes = await fetch(`/api/v1/disputes?${params}`, {
+          headers,
+          signal: controller.signal,
+        });
+        if (isStale()) {
           return;
         }
         if (disputesRes.ok) {
@@ -465,43 +544,84 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
           const items = data.items;
           if (items !== undefined) {
             setBackendMode('gateway-live');
+            const nextCursor = data.nextCursor ?? null;
+            setDisputesNextCursor(nextCursor);
+            setHasMoreServerDisputes(Boolean(data.hasMore) && nextCursor !== null);
+            setTotalServerDisputes(typeof data.totalCount === 'number' ? data.totalCount : null);
+
+            const activeSelectedId = selectedCaseIdRef.current;
+            const isUnfiltered = stateFilter === 'ALL' && searchTerm.trim().length === 0;
+            let mergedItems: readonly DisputeCase[] = items;
+
+            if (
+              isUnfiltered &&
+              activeSelectedId !== null &&
+              !items.some((d) => d.id === activeSelectedId)
+            ) {
+              try {
+                const detailRes = await fetch(
+                  `/api/v1/disputes/${encodeURIComponent(activeSelectedId)}`,
+                  { headers, signal: controller.signal },
+                );
+                if (isStale()) {
+                  return;
+                }
+                if (detailRes.ok) {
+                  const deepLinkedCase = (await detailRes.json()) as DisputeCase;
+                  if (deepLinkedCase.tenantId === activeSession.tenantId) {
+                    mergedItems = [...items, deepLinkedCase];
+                  }
+                }
+              } catch {
+                // Ignore deep-link fallback failure; selection falls back below.
+              }
+            }
+
             setPersistedCaseIds((prev) => {
               const next = new Set(prev);
-              for (const item of items) {
+              for (const item of mergedItems) {
                 next.add(item.id);
               }
               return next;
             });
             setDisputes((prev) => [
-              ...items,
+              ...mergedItems,
               ...prev.filter((d) => d.tenantId !== activeSession.tenantId),
             ]);
-            setSelectedCaseId((curr) =>
-              curr !== null && items.some((d) => d.id === curr) ? curr : (items[0]?.id ?? null),
-            );
+            setSelectedCaseId((curr) => {
+              if (curr !== null && mergedItems.some((d) => d.id === curr)) {
+                return curr;
+              }
+              return mergedItems[0]?.id ?? (isUnfiltered ? null : curr);
+            });
           }
         }
-        if (knowledgeRes.ok) {
-          const kData = (await knowledgeRes.json()) as KnowledgeListPayload;
-          if (kData.items !== undefined && kData.items.length > 0) {
-            const loadedChunks = kData.items;
-            setKnowledgeChunks(loadedChunks);
-          }
-        }
-      })
-      .catch(() => {
+      } catch {
         // Offline seed mode.
-      })
-      .finally(() => {
-        if (!cancelled) {
+      } finally {
+        if (!isStale()) {
           setHydratedTenantId(activeSession.tenantId);
         }
-      });
+      }
+    }
 
+    if (onlySearchChanged) {
+      const timer = setTimeout(() => {
+        void loadPageOne();
+      }, 150);
+      return () => {
+        cancelled = true;
+        controller.abort();
+        clearTimeout(timer);
+      };
+    }
+
+    void loadPageOne();
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [activeSession.tenantId]);
+  }, [activeSession.tenantId, stateFilter, searchTerm]);
 
   const tenantDisputes = useMemo(
     () => disputes.filter((d) => d.tenantId === activeSession.tenantId),
@@ -696,6 +816,17 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
           const latestRec = recData.items?.[0];
           if (latestRec !== undefined) {
             setRecommendations((prev) => ({ ...prev, [selectedDisputeId]: latestRec }));
+            const persistedReview = latestRec.analystReview;
+            if (
+              persistedReview !== undefined &&
+              persistedReview !== null &&
+              typeof persistedReview.finalDraft === 'string'
+            ) {
+              setAnalystFeedbackByCase((prev) => ({
+                ...prev,
+                [selectedDisputeId]: persistedReview,
+              }));
+            }
           }
         }
       })
@@ -867,6 +998,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
             });
             setSelectedCaseId(persisted.id);
             setDisputes((prev) => prev.map((d) => (d.id === optimisticId ? persisted : d)));
+            setTotalServerDisputes((prev) => (prev !== null ? prev + 1 : null));
           })
           .catch(() => {
             // Keep optimistic entry offline.
@@ -1432,6 +1564,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       finalDraft: trimmedFinal,
       wasEdited,
       charDelta,
+      reviewerId: activeSession.analystEmail,
       submittedAt,
     };
 
@@ -1459,6 +1592,43 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     if (import.meta.env.MODE !== 'test') {
       const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
       if (token) {
+        if (persistedCaseIds.has(caseId) && isServerUuid(recommendationId)) {
+          void fetch(
+            `/api/v1/agent/recommendations/${encodeURIComponent(recommendationId)}/review`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                targetState,
+                finalDraft: trimmedFinal,
+                reviewerId: activeSession.analystEmail,
+              }),
+            },
+          )
+            .then(async (res) => {
+              if (!res.ok) {
+                return;
+              }
+              const persistedReview = (await res.json()) as AnalystFeedbackRecord;
+              setAnalystFeedbackByCase((prev) => ({ ...prev, [caseId]: persistedReview }));
+              setRecommendations((prev) => {
+                const existing = prev[caseId];
+                return existing?.recommendationId === recommendationId
+                  ? {
+                      ...prev,
+                      [caseId]: { ...existing, analystReview: persistedReview },
+                    }
+                  : prev;
+              });
+            })
+            .catch(() => {
+              // Keep optimistic review audit offline.
+            });
+        }
+
         void fetch('/api/v1/notifications/events', {
           method: 'POST',
           headers: {
@@ -1779,7 +1949,12 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         setTransitionNotice(
           `Duplicate Storm complete: ${String(report.totalAttempts)} attempts consolidated into ${String(report.distinctCaseIdsObserved)} unique case IDs on virtual threads.`,
         );
-        void fetch('/api/v1/disputes', {
+        const refreshParams = buildDisputeQueryParams({
+          limit: 25,
+          stateFilter,
+          searchTerm,
+        });
+        void fetch(`/api/v1/disputes?${refreshParams}`, {
           headers: { Authorization: `Bearer ${token}` },
         })
           .then(async (listRes) => {
@@ -1789,6 +1964,10 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
             const data = (await listRes.json()) as DisputeListPayload;
             const items = data.items;
             if (items !== undefined) {
+              const nextCursor = data.nextCursor ?? null;
+              setDisputesNextCursor(nextCursor);
+              setHasMoreServerDisputes(Boolean(data.hasMore) && nextCursor !== null);
+              setTotalServerDisputes(typeof data.totalCount === 'number' ? data.totalCount : null);
               setPersistedCaseIds((prev) => {
                 const next = new Set(prev);
                 for (const item of items) {
@@ -1811,6 +1990,76 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       })
       .finally(() => {
         setIsRunningStorm(false);
+      });
+  }
+
+  function handleLoadMoreDisputes() {
+    if (
+      import.meta.env.MODE === 'test' ||
+      backendMode !== 'gateway-live' ||
+      !hasMoreServerDisputes ||
+      disputesNextCursor === null ||
+      isLoadingMoreDisputesRef.current
+    ) {
+      return;
+    }
+    const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+    if (!token) {
+      return;
+    }
+    isLoadingMoreDisputesRef.current = true;
+    setIsLoadingMoreDisputes(true);
+    const generation = fetchGenerationRef.current;
+    const targetTenantId = activeSession.tenantId;
+    const params = buildDisputeQueryParams({
+      limit: 25,
+      cursor: disputesNextCursor,
+      stateFilter,
+      searchTerm,
+    });
+
+    void fetch(`/api/v1/disputes?${params}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (res) => {
+        if (
+          generation !== fetchGenerationRef.current ||
+          activeTenantIdRef.current !== targetTenantId ||
+          !res.ok
+        ) {
+          return;
+        }
+        const data = (await res.json()) as DisputeListPayload;
+        const items = data.items;
+        if (items !== undefined) {
+          setPersistedCaseIds((prev) => {
+            const next = new Set(prev);
+            for (const item of items) {
+              next.add(item.id);
+            }
+            return next;
+          });
+          setDisputes((prev) => {
+            const existingIds = new Set(prev.map((d) => d.id));
+            const newItems = items.filter((d) => !existingIds.has(d.id));
+            return newItems.length > 0 ? [...prev, ...newItems] : prev;
+          });
+          const nextCursor = data.nextCursor ?? null;
+          setDisputesNextCursor(nextCursor);
+          setHasMoreServerDisputes(Boolean(data.hasMore) && nextCursor !== null);
+          if (typeof data.totalCount === 'number') {
+            setTotalServerDisputes(data.totalCount);
+          }
+        }
+      })
+      .catch(() => {
+        // Keep loaded rows when transient network failure occurs.
+      })
+      .finally(() => {
+        if (generation === fetchGenerationRef.current) {
+          isLoadingMoreDisputesRef.current = false;
+          setIsLoadingMoreDisputes(false);
+        }
       });
   }
 
@@ -1945,6 +2194,10 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
               searchTerm={searchTerm}
               evidenceCount={caseEvidenceDocs.length}
               outboxCount={caseOutboxEvents.length}
+              totalServerCount={totalServerDisputes}
+              hasMoreServerRows={hasMoreServerDisputes}
+              isLoadingMore={isLoadingMoreDisputes}
+              onLoadMore={handleLoadMoreDisputes}
               onSearchChange={setSearchTerm}
               onStateFilterChange={setStateFilter}
               onSelectCase={handleSelectCase}
