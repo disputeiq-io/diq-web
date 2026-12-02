@@ -444,6 +444,17 @@ describe('App multi-view sidebar workspace', () => {
     expect(screen.getByLabelText('Load Sample Document')).toBeInTheDocument();
     expect(screen.getByText(/Current State: EVIDENCE_COLLECTION/)).toBeInTheDocument();
     expect(window.location.pathname).toBe('/cases/a1000002-0000-4000-8000-000000000002/evidence');
+
+    window.history.replaceState({ tenantId: '11111111-1111-1111-1111-111111111111' }, '', '/queue');
+    fireEvent(
+      window,
+      new PopStateEvent('popstate', {
+        state: { tenantId: '11111111-1111-1111-1111-111111111111' },
+      }),
+    );
+
+    expect(window.location.pathname).toBe('/queue');
+    expect(screen.getByText(/Selected Case: NET-ALPHA-9043/)).toBeInTheDocument();
   });
 
   it('declares SVG favicon link in index.html and ships public/favicon.svg', () => {

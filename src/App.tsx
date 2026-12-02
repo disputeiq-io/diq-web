@@ -396,7 +396,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(
     initialRoute.caseId ?? INITIAL_DISPUTES[0]?.id ?? null,
   );
-  const [isDisputesHydrated, setIsDisputesHydrated] = useState(import.meta.env.MODE === 'test');
+  const [hydratedTenantId, setHydratedTenantId] = useState<string | null>(null);
   const pendingNavModeRef = useRef<'push' | 'replace' | 'pop'>('replace');
   const [stateFilter, setStateFilter] = useState<DisputeState | 'ALL'>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
@@ -436,6 +436,10 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     () => TENANT_SESSIONS.find((s) => s.tenantId === selectedTenantId) ?? DEFAULT_SESSION,
     [selectedTenantId],
   );
+  const activeTenantIdRef = useRef(activeSession.tenantId);
+  activeTenantIdRef.current = activeSession.tenantId;
+  const isActiveTenantHydrated =
+    import.meta.env.MODE === 'test' || hydratedTenantId === activeSession.tenantId;
 
   useEffect(() => {
     if (import.meta.env.MODE === 'test') {
@@ -443,7 +447,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     }
     const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
     if (!token) {
-      setIsDisputesHydrated(true);
+      setHydratedTenantId(activeSession.tenantId);
       return;
     }
     let cancelled = false;
@@ -490,7 +494,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       })
       .finally(() => {
         if (!cancelled) {
-          setIsDisputesHydrated(true);
+          setHydratedTenantId(activeSession.tenantId);
         }
       });
 
@@ -533,7 +537,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
 
   const urlCaseId =
     selectedCaseId !== null &&
-    (tenantDisputes.some((d) => d.id === selectedCaseId) || !isDisputesHydrated)
+    (tenantDisputes.some((d) => d.id === selectedCaseId) || !isActiveTenantHydrated)
       ? selectedCaseId
       : selectedDisputeId;
 
@@ -547,13 +551,14 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
           ? (disputesRef.current.find((d) => d.id === parsed.caseId)?.tenantId ?? null)
           : null;
       const nextTenantId = stateTenantId ?? matchedCaseTenantId;
+      const switchedTenant = nextTenantId !== null && nextTenantId !== activeTenantIdRef.current;
       if (nextTenantId !== null) {
         setSelectedTenantId(nextTenantId);
       }
       setActiveSection(parsed.section);
       if (parsed.caseId !== null) {
         setSelectedCaseId(parsed.caseId);
-      } else if (nextTenantId !== null) {
+      } else if (switchedTenant) {
         setSelectedCaseId(null);
       }
     }
