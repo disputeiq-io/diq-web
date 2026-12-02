@@ -2,8 +2,7 @@ import { type UIEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DisputeCase, DisputeState, WorkspaceSection } from '../types/dispute';
 import { computeSlaStatus } from '../utils/slaStatus';
-
-type QueueSort = 'none' | 'amount-asc' | 'amount-desc' | 'deadline-asc' | 'deadline-desc';
+import { type QueueSortMode, sortDisputes } from '../utils/sortDisputes';
 
 interface StatusMeta {
   readonly label: string;
@@ -49,6 +48,8 @@ export interface TriageQueueViewProps {
   readonly tenantTotalCount?: number | null;
   readonly hasMoreServerRows?: boolean;
   readonly isLoadingMore?: boolean;
+  readonly sortMode?: QueueSortMode;
+  readonly onSortModeChange?: (mode: QueueSortMode) => void;
   readonly onLoadMore?: () => void;
   readonly onSearchChange: (value: string) => void;
   readonly onStateFilterChange: (value: 'ALL' | DisputeState) => void;
@@ -81,6 +82,8 @@ export function TriageQueueView({
   tenantTotalCount = null,
   hasMoreServerRows = false,
   isLoadingMore = false,
+  sortMode,
+  onSortModeChange,
   onLoadMore,
   onSearchChange,
   onStateFilterChange,
@@ -88,35 +91,28 @@ export function TriageQueueView({
   onNavigateSection,
 }: TriageQueueViewProps) {
   const [visibleCount, setVisibleCount] = useState(pageSize);
-  const [sortBy, setSortBy] = useState<QueueSort>('none');
+  const [localSortMode, setLocalSortMode] = useState<QueueSortMode>('none');
   const scrollBoxRef = useRef<HTMLDivElement | null>(null);
   const lastRequestedMoreAtCountRef = useRef<number | null>(null);
+
+  const effectiveSortMode = sortMode ?? localSortMode;
+  const updateSortMode = (next: QueueSortMode) => {
+    if (onSortModeChange !== undefined) {
+      onSortModeChange(next);
+    } else {
+      setLocalSortMode(next);
+    }
+  };
 
   useEffect(() => {
     setVisibleCount(pageSize);
     lastRequestedMoreAtCountRef.current = null;
   }, [tenantName, stateFilter, searchTerm, pageSize]);
 
-  const sortedDisputes = useMemo(() => {
-    if (sortBy === 'none') {
-      return filteredDisputes;
-    }
-    const copy = [...filteredDisputes];
-    copy.sort((a, b) => {
-      if (sortBy === 'amount-asc') {
-        return a.amountCents - b.amountCents;
-      }
-      if (sortBy === 'amount-desc') {
-        return b.amountCents - a.amountCents;
-      }
-      const timeA = Date.parse(a.responseDeadline);
-      const timeB = Date.parse(b.responseDeadline);
-      const safeA = Number.isNaN(timeA) ? 0 : timeA;
-      const safeB = Number.isNaN(timeB) ? 0 : timeB;
-      return sortBy === 'deadline-asc' ? safeA - safeB : safeB - safeA;
-    });
-    return copy;
-  }, [filteredDisputes, sortBy]);
+  const sortedDisputes = useMemo(
+    () => sortDisputes(filteredDisputes, effectiveSortMode),
+    [filteredDisputes, effectiveSortMode],
+  );
 
   const visibleDisputes = sortedDisputes.slice(0, visibleCount);
   const maxVisibleCount = hasMoreServerRows
@@ -127,25 +123,37 @@ export function TriageQueueView({
   const effectiveHeaderTotal = tenantTotalCount ?? totalServerCount ?? tenantDisputes.length;
 
   function toggleAmountSort() {
-    setSortBy((prev) =>
-      prev === 'amount-asc' ? 'amount-desc' : prev === 'amount-desc' ? 'none' : 'amount-asc',
+    updateSortMode(
+      effectiveSortMode === 'amount-asc'
+        ? 'amount-desc'
+        : effectiveSortMode === 'amount-desc'
+          ? 'none'
+          : 'amount-asc',
     );
   }
 
   function toggleDeadlineSort() {
-    setSortBy((prev) =>
-      prev === 'deadline-asc'
+    updateSortMode(
+      effectiveSortMode === 'deadline-asc'
         ? 'deadline-desc'
-        : prev === 'deadline-desc'
+        : effectiveSortMode === 'deadline-desc'
           ? 'none'
           : 'deadline-asc',
     );
   }
 
   const amountAriaSort =
-    sortBy === 'amount-asc' ? 'ascending' : sortBy === 'amount-desc' ? 'descending' : 'none';
+    effectiveSortMode === 'amount-asc'
+      ? 'ascending'
+      : effectiveSortMode === 'amount-desc'
+        ? 'descending'
+        : 'none';
   const deadlineAriaSort =
-    sortBy === 'deadline-asc' ? 'ascending' : sortBy === 'deadline-desc' ? 'descending' : 'none';
+    effectiveSortMode === 'deadline-asc'
+      ? 'ascending'
+      : effectiveSortMode === 'deadline-desc'
+        ? 'descending'
+        : 'none';
 
   useEffect(() => {
     const el = scrollBoxRef.current;
@@ -482,7 +490,13 @@ export function TriageQueueView({
             Showing {String(visibleDisputes.length)} of {String(effectiveTotalCount)} cases
           </span>
           {hasMore ? (
-            <span>{isLoadingMore ? 'Loading more cases...' : 'Scroll down to load more'}</span>
+            <span>
+              {isLoadingMore
+                ? 'Loading more cases...'
+                : hasMoreServerRows && effectiveSortMode !== 'none'
+                  ? 'Sorting loaded cases — scroll to load more'
+                  : 'Scroll down to load more'}
+            </span>
           ) : null}
         </div>
       </div>

@@ -247,7 +247,7 @@ export function SidebarNav({
           padding: '0.35rem 0.625rem',
           fontSize: '0.75rem',
           backgroundColor: 'var(--diq-bg)',
-          color: sseStatus === 'connected' ? '#15803d' : 'var(--diq-muted)',
+          color: sseStatus === 'connected' ? 'var(--diq-success)' : 'var(--diq-muted)',
         }}
       >
         {sseStatus === 'connected'

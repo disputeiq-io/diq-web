@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from './App';
@@ -210,6 +211,70 @@ describe('P0/P1 workspace features (DIQ-435, DIQ-436)', () => {
       );
       expect(tokenCalls).toHaveLength(0);
       expect(getStoredOidcToken()).toBeNull();
+      await waitFor(() => {
+        expect(window.location.search).toBe('');
+      });
+    });
+
+    it('deduplicates OIDC PKCE exchange under React StrictMode and clears query params', async () => {
+      vi.stubEnv('VITE_KEYCLOAK_URL', 'https://sso.example.com');
+      window.history.replaceState(null, '', '/queue?code=abc&state=st-1');
+      savePkceSession('verifier-strict', 'st-1');
+
+      const fetchMock = vi.fn<typeof fetch>((input) => {
+        const url = resolveFetchUrl(input);
+        if (url.includes('/protocol/openid-connect/token')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                access_token: 'oidc-strict-jwt',
+                token_type: 'Bearer',
+                expires_in: 300,
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+        }
+        if (url.startsWith('/api/v1/disputes?')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                items: INITIAL_DISPUTES.slice(0, 1),
+                nextCursor: null,
+                hasMore: false,
+                totalCount: 1,
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+        }
+        if (url === '/api/v1/notifications/stream') {
+          return Promise.resolve(new Response(null, { status: 200 }));
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ items: [], events: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      render(
+        <StrictMode>
+          <App enableLiveSync={true} />
+        </StrictMode>,
+      );
+
+      await waitFor(() => {
+        expect(getStoredOidcToken()).toBe('oidc-strict-jwt');
+      });
+      expect(await screen.findByRole('button', { name: /Sign Out \(OIDC\)/i })).toBeInTheDocument();
+      const tokenCalls = fetchMock.mock.calls.filter(([url]) =>
+        resolveFetchUrl(url).includes('/protocol/openid-connect/token'),
+      );
+      expect(tokenCalls).toHaveLength(1);
+      expect(window.location.search).toBe('');
     });
 
     it('re-hydrates gateway endpoints with OIDC Bearer token after valid PKCE sign-in', async () => {
@@ -361,6 +426,14 @@ describe('P0/P1 workspace features (DIQ-435, DIQ-436)', () => {
       if (dropzone) {
         fireEvent.dragOver(dropzone);
         expect(dropzone).toHaveAttribute('data-drag-active', 'true');
+        const innerSpan = dropzone.querySelector('span');
+        expect(innerSpan).not.toBeNull();
+        if (innerSpan) {
+          const leaveEvent = new Event('dragleave', { bubbles: true });
+          Object.defineProperty(leaveEvent, 'relatedTarget', { value: innerSpan });
+          fireEvent(dropzone, leaveEvent);
+          expect(dropzone).toHaveAttribute('data-drag-active', 'true');
+        }
         fireEvent.drop(dropzone, { dataTransfer: { files: [droppedFile] } });
       }
 
@@ -371,6 +444,74 @@ describe('P0/P1 workspace features (DIQ-435, DIQ-436)', () => {
         caseId: dispute.id,
         fileName: 'dropped-pod.txt',
       });
+    });
+
+    it('surfaces live upload 4xx/5xx errors with role="alert" without adding ghost evidence in gateway-live mode', async () => {
+      const fetchMock = vi.fn<typeof fetch>((input) => {
+        const url = resolveFetchUrl(input);
+        if (url.startsWith('/api/v1/disputes?')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                items: [INITIAL_DISPUTES[1]],
+                nextCursor: null,
+                hasMore: false,
+                totalCount: 1,
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+        }
+        if (url === '/api/v1/documents/presign') {
+          return Promise.resolve(
+            new Response(JSON.stringify({ objectKey: 'tenants/t/cases/c/fail.txt' }), {
+              status: 201,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
+        if (url === '/api/v1/documents/upload') {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                title: 'Payload Too Large',
+                detail: 'Gateway rejected evidence upload (413).',
+                status: 413,
+              }),
+              { status: 413, headers: { 'Content-Type': 'application/problem+json' } },
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ items: [], events: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      render(<App enableLiveSync={true} />);
+
+      await waitFor(() => {
+        expect(screen.getByText('Gateway API')).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /Evidence IDP Lab/i }));
+      expect(
+        screen.getByRole('heading', { name: /Redacted Evidence Vault \(0\)/i }),
+      ).toBeInTheDocument();
+
+      const fileInput = screen.getByLabelText<HTMLInputElement>(
+        /Upload Evidence File \(\.txt, \.csv, \.json, \.md, \.pdf\)/i,
+      );
+      const validFile = new File(['Merchant: Fail Co'], 'fail.txt', { type: 'text/plain' });
+      fireEvent.change(fileInput, { target: { files: [validFile] } });
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/Payload Too Large|413/i);
+      expect(
+        screen.getByRole('heading', { name: /Redacted Evidence Vault \(0\)/i }),
+      ).toBeInTheDocument();
     });
 
     it('redacts uploaded file content locally in App standalone mode', async () => {
@@ -463,6 +604,43 @@ describe('P0/P1 workspace features (DIQ-435, DIQ-436)', () => {
       fireEvent.click(deadlineSortBtn);
       expect(deadlineHeader).toHaveAttribute('aria-sort', 'ascending');
       expect(screen.getByRole('button', { name: 'CASE-HIGH' })).toBeInTheDocument();
+    });
+
+    it('shows loaded-cases sort hint in footer when server has more pages and steps j/k in sorted order', () => {
+      const rows = INITIAL_DISPUTES.slice(0, 3);
+      const { unmount } = render(
+        <TriageQueueView
+          tenantName="Issuer Alpha"
+          tenantDisputes={rows}
+          filteredDisputes={rows}
+          selectedDispute={rows[0]}
+          stateFilter="ALL"
+          searchTerm=""
+          evidenceCount={0}
+          outboxCount={0}
+          hasMoreServerRows={true}
+          sortMode="amount-asc"
+          onSearchChange={vi.fn()}
+          onStateFilterChange={vi.fn()}
+          onSelectCase={vi.fn()}
+          onNavigateSection={vi.fn()}
+        />,
+      );
+      expect(screen.getByText('Sorting loaded cases — scroll to load more')).toBeInTheDocument();
+      unmount();
+
+      render(<App />);
+      const amountHeader = screen.getByRole('columnheader', { name: /Amount/i });
+      fireEvent.click(within(amountHeader).getByRole('button', { name: /Amount/i }));
+
+      // Sorted ascending by amount: NET-ALPHA-9044 ($299) -> NET-ALPHA-9042 ($485) -> NET-ALPHA-9045 ($640)
+      expect(screen.getByText(/Selected Case: NET-ALPHA-9042/)).toBeInTheDocument();
+      fireEvent.keyDown(document.body, { key: 'k' });
+      expect(screen.getByText(/Selected Case: NET-ALPHA-9044/)).toBeInTheDocument();
+      fireEvent.keyDown(document.body, { key: 'j' });
+      expect(screen.getByText(/Selected Case: NET-ALPHA-9042/)).toBeInTheDocument();
+      fireEvent.keyDown(document.body, { key: 'j' });
+      expect(screen.getByText(/Selected Case: NET-ALPHA-9045/)).toBeInTheDocument();
     });
   });
 

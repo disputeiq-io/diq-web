@@ -66,6 +66,7 @@ import {
   savePkceSession,
   setStoredOidcToken,
 } from './utils/oidcAuth';
+import { type QueueSortMode, sortDisputes } from './utils/sortDisputes';
 import { consumeSseStream } from './utils/sseStream';
 import {
   buildWorkspacePath,
@@ -116,6 +117,33 @@ function loadThemePreference(): ThemePreference {
 
 interface PresignDocumentPayload {
   readonly objectKey: string;
+}
+
+const inflightOidcExchanges = new Map<string, Promise<string | null>>();
+
+function clearOidcCallbackQueryParams(url: URL): void {
+  url.searchParams.delete('code');
+  url.searchParams.delete('state');
+  url.searchParams.delete('session_state');
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
+}
+
+async function readGatewayProblemMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const problem = (await res.json()) as ProblemDetailPayload;
+    if (problem.title && problem.detail) {
+      return `${problem.title} (${String(res.status)}): ${problem.detail}`;
+    }
+    if (problem.detail) {
+      return problem.detail;
+    }
+    if (problem.title) {
+      return `${problem.title} (${String(res.status)})`;
+    }
+  } catch {
+    // Non-JSON error response.
+  }
+  return fallback;
 }
 
 interface DisputeListPayload {
@@ -484,6 +512,7 @@ export function App({
   const [isRunningStorm, setIsRunningStorm] = useState(false);
   const [backendMode, setBackendMode] = useState<'local-seed' | 'gateway-live'>('local-seed');
   const [activeRole, setActiveRole] = useState<AnalystRole>('TEAM_LEAD');
+  const [queueSortMode, setQueueSortMode] = useState<QueueSortMode>('none');
   const [sessionRoles, setSessionRoles] = useState<readonly string[]>([]);
   const [themePreference, setThemePreference] = useState<ThemePreference>(loadThemePreference);
   const [oidcSignedIn, setOidcSignedIn] = useState<boolean>(() => getStoredOidcToken() !== null);
@@ -549,27 +578,46 @@ export function App({
     if (!code) {
       return;
     }
-    const pkce = consumePkceSession();
-    if (!pkce.verifier || !pkce.state || pkce.state !== state) {
-      return;
-    }
-    const redirectUri = `${url.origin}${url.pathname}`;
-    void exchangeAuthorizationCode({
-      code,
-      codeVerifier: pkce.verifier,
-      redirectUri,
-    })
-      .then((tokens) => {
-        setStoredOidcToken(tokens.access_token);
-        setOidcSignedIn(true);
-        url.searchParams.delete('code');
-        url.searchParams.delete('state');
-        url.searchParams.delete('session_state');
-        window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
-      })
-      .catch(() => {
-        // Ignore failed callback exchange and keep dev-token fallback.
+
+    let active = true;
+    const exchangeKey = `${code}:${state ?? ''}`;
+    let exchangePromise = inflightOidcExchanges.get(exchangeKey);
+    if (exchangePromise === undefined) {
+      exchangePromise = (async (): Promise<string | null> => {
+        const pkce = consumePkceSession();
+        if (!pkce.verifier || !pkce.state || pkce.state !== state) {
+          clearOidcCallbackQueryParams(url);
+          return null;
+        }
+        const redirectUri = `${url.origin}${url.pathname}`;
+        try {
+          const tokens = await exchangeAuthorizationCode({
+            code,
+            codeVerifier: pkce.verifier,
+            redirectUri,
+          });
+          setStoredOidcToken(tokens.access_token);
+          return tokens.access_token;
+        } catch {
+          return null;
+        } finally {
+          clearOidcCallbackQueryParams(url);
+        }
+      })().finally(() => {
+        inflightOidcExchanges.delete(exchangeKey);
       });
+      inflightOidcExchanges.set(exchangeKey, exchangePromise);
+    }
+
+    void exchangePromise.then((token) => {
+      if (active && token !== null) {
+        setOidcSignedIn(true);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
   }, [enableLiveSync, oidcConfigured]);
 
   useEffect(() => {
@@ -808,6 +856,11 @@ export function App({
     [tenantDisputes, stateFilter, searchTerm],
   );
 
+  const sortedFilteredDisputes = useMemo(
+    () => sortDisputes(filteredDisputes, queueSortMode),
+    [filteredDisputes, queueSortMode],
+  );
+
   const selectedDispute = useMemo(
     () => tenantDisputes.find((d) => d.id === selectedCaseId) ?? tenantDisputes[0],
     [tenantDisputes, selectedCaseId],
@@ -855,19 +908,19 @@ export function App({
       }
 
       if ((event.key === 'j' || event.key === 'k') && activeSection === 'queue') {
-        if (filteredDisputes.length === 0) {
+        if (sortedFilteredDisputes.length === 0) {
           return;
         }
-        const currentIdx = filteredDisputes.findIndex((d) => d.id === selectedDisputeId);
+        const currentIdx = sortedFilteredDisputes.findIndex((d) => d.id === selectedDisputeId);
         const nextIdx =
           event.key === 'j'
             ? currentIdx < 0
               ? 0
-              : Math.min(currentIdx + 1, filteredDisputes.length - 1)
+              : Math.min(currentIdx + 1, sortedFilteredDisputes.length - 1)
             : currentIdx <= 0
               ? 0
               : currentIdx - 1;
-        const nextCase = filteredDisputes[nextIdx];
+        const nextCase = sortedFilteredDisputes[nextIdx];
         if (nextCase !== undefined && nextCase.id !== selectedDisputeId) {
           setSelectedCaseId(nextCase.id);
         }
@@ -878,7 +931,7 @@ export function App({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [activeSection, filteredDisputes, selectedDisputeId]);
+  }, [activeSection, sortedFilteredDisputes, selectedDisputeId]);
 
   const urlCaseId =
     selectedCaseId !== null &&
@@ -921,15 +974,17 @@ export function App({
     const historyState = { tenantId: activeSession.tenantId };
     const currentStateTenantId = extractTenantIdFromHistoryState(window.history.state);
 
+    const targetUrl = `${targetPath}${window.location.search}`;
+
     if (mode !== 'pop') {
       if (window.location.pathname !== targetPath) {
         if (mode === 'push') {
           window.history.pushState(historyState, '', targetPath);
         } else {
-          window.history.replaceState(historyState, '', targetPath);
+          window.history.replaceState(historyState, '', targetUrl);
         }
       } else if (currentStateTenantId !== activeSession.tenantId) {
-        window.history.replaceState(historyState, '', targetPath);
+        window.history.replaceState(historyState, '', targetUrl);
       }
     }
 
@@ -1556,65 +1611,100 @@ export function App({
   }
 
   async function handleUploadEvidenceFile(upload: EvidenceFileUpload): Promise<void> {
-    const optimisticDoc = appendLocalEvidenceArtifact(
-      upload.caseId,
-      upload.documentType,
-      upload.fileName,
-      upload.fallbackRawText,
-    );
-
-    if (!enableLiveSync) {
+    if (!enableLiveSync || backendMode !== 'gateway-live') {
+      appendLocalEvidenceArtifact(
+        upload.caseId,
+        upload.documentType,
+        upload.fileName,
+        upload.fallbackRawText,
+      );
       return;
     }
 
     const token = resolveAuthToken(activeSession.tenantId, activeRole);
     if (!token) {
-      return;
+      throw new Error('Authentication token is required to upload evidence.');
     }
 
-    try {
-      const presignRes = await fetch('/api/v1/documents/presign', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          caseId: upload.caseId,
-          documentType: upload.documentType,
-          fileName: upload.fileName,
-          contentType: upload.contentType,
-        }),
-      });
-      if (!presignRes.ok) {
-        return;
-      }
-      const presigned = (await presignRes.json()) as PresignDocumentPayload;
-      const uploadRes = await fetch('/api/v1/documents/upload', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          'Idempotency-Key': crypto.randomUUID(),
-        },
-        body: JSON.stringify({
-          caseId: upload.caseId,
-          documentType: upload.documentType,
-          fileName: upload.fileName,
-          contentType: upload.contentType,
-          objectKey: presigned.objectKey,
-          contentBase64: upload.contentBase64,
-        }),
-      });
-      if (!uploadRes.ok) {
-        return;
-      }
-      const persisted = (await uploadRes.json()) as EvidenceDocument;
-      setBackendMode('gateway-live');
-      setEvidenceDocs((prev) => prev.map((d) => (d.id === optimisticDoc.id ? persisted : d)));
-    } catch {
-      // Keep local fallback extraction in standalone mode.
+    const presignRes = await fetch('/api/v1/documents/presign', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        caseId: upload.caseId,
+        documentType: upload.documentType,
+        fileName: upload.fileName,
+        contentType: upload.contentType,
+      }),
+    });
+    if (!presignRes.ok) {
+      throw new Error(
+        await readGatewayProblemMessage(
+          presignRes,
+          `Presign upload failed (HTTP ${String(presignRes.status)}).`,
+        ),
+      );
     }
+    const presigned = (await presignRes.json()) as PresignDocumentPayload;
+    const uploadRes = await fetch('/api/v1/documents/upload', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': crypto.randomUUID(),
+      },
+      body: JSON.stringify({
+        caseId: upload.caseId,
+        documentType: upload.documentType,
+        fileName: upload.fileName,
+        contentType: upload.contentType,
+        objectKey: presigned.objectKey,
+        contentBase64: upload.contentBase64,
+      }),
+    });
+    if (!uploadRes.ok) {
+      throw new Error(
+        await readGatewayProblemMessage(
+          uploadRes,
+          `Evidence upload failed (HTTP ${String(uploadRes.status)}).`,
+        ),
+      );
+    }
+    const persisted = (await uploadRes.json()) as EvidenceDocument;
+    const nowIso = new Date().toISOString();
+    setBackendMode('gateway-live');
+    setEvidenceDocs((prev) => [persisted, ...prev]);
+    setOutboxEvents((prev) => [
+      {
+        eventId: crypto.randomUUID(),
+        tenantId: activeSession.tenantId,
+        caseId: upload.caseId,
+        eventType: 'document.evidence.extracted.v1',
+        topic: 'document.evidence.extracted.v1',
+        payloadJson: JSON.stringify({
+          documentType: persisted.documentType,
+          maskedPanCount: persisted.maskedPanCount,
+        }),
+        status: 'PENDING',
+        createdAt: nowIso,
+      },
+      ...prev,
+    ]);
+    setTimelineEvents((prev) => [
+      {
+        eventId: crypto.randomUUID(),
+        tenantId: activeSession.tenantId,
+        caseId: upload.caseId,
+        topic: 'document.evidence.extracted.v1',
+        summary: `Extracted ${persisted.documentType} (${persisted.fileName}) · Masked ${String(persisted.maskedPanCount)} PAN(s)`,
+        payloadJson: '{}',
+        occurredAt: nowIso,
+        ingestedAt: nowIso,
+      },
+      ...prev,
+    ]);
   }
 
   function handleSimulateDlqFailure(caseId: string, customReason?: string) {
@@ -2494,10 +2584,10 @@ export function App({
           <div
             role="alert"
             style={{
-              border: '1px solid #b91c1c',
+              border: '1px solid var(--diq-danger)',
               borderRadius: 8,
               backgroundColor: 'rgba(185, 28, 28, 0.08)',
-              color: '#991b1b',
+              color: 'var(--diq-danger)',
               padding: '0.65rem 0.9rem',
               marginBottom: '1rem',
               display: 'flex',
@@ -2514,10 +2604,10 @@ export function App({
                 setTransitionError(null);
               }}
               style={{
-                border: '1px solid #b91c1c',
+                border: '1px solid var(--diq-danger)',
                 borderRadius: 4,
                 backgroundColor: 'transparent',
-                color: '#991b1b',
+                color: 'var(--diq-danger)',
                 padding: '0.2rem 0.5rem',
                 fontSize: '0.75rem',
                 cursor: 'pointer',
@@ -2532,10 +2622,10 @@ export function App({
           <div
             aria-live="polite"
             style={{
-              border: '1px solid #15803d',
+              border: '1px solid var(--diq-success)',
               borderRadius: 8,
               backgroundColor: 'rgba(21, 128, 61, 0.08)',
-              color: '#166534',
+              color: 'var(--diq-success)',
               padding: '0.55rem 0.9rem',
               marginBottom: '1rem',
               display: 'flex',
@@ -2552,10 +2642,10 @@ export function App({
                 setTransitionNotice(null);
               }}
               style={{
-                border: '1px solid #15803d',
+                border: '1px solid var(--diq-success)',
                 borderRadius: 4,
                 backgroundColor: 'transparent',
-                color: '#166534',
+                color: 'var(--diq-success)',
                 padding: '0.2rem 0.5rem',
                 fontSize: '0.75rem',
                 cursor: 'pointer',
@@ -2595,6 +2685,8 @@ export function App({
               tenantTotalCount={unfilteredTenantTotalDisputes}
               hasMoreServerRows={hasMoreServerDisputes}
               isLoadingMore={isLoadingMoreDisputes}
+              sortMode={queueSortMode}
+              onSortModeChange={setQueueSortMode}
               onLoadMore={handleLoadMoreDisputes}
               onSearchChange={setSearchTerm}
               onStateFilterChange={setStateFilter}

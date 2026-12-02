@@ -28,8 +28,8 @@ export function EvidenceChecklistCard({ reasonCode, evidenceDocs }: EvidenceChec
         <span
           className="diq-pill"
           style={{
-            borderColor: summary.isComplete ? '#15803d' : 'var(--diq-border)',
-            color: summary.isComplete ? '#15803d' : 'var(--diq-muted)',
+            borderColor: summary.isComplete ? 'var(--diq-success)' : 'var(--diq-border)',
+            color: summary.isComplete ? 'var(--diq-success)' : 'var(--diq-muted)',
             fontWeight: 600,
           }}
         >
@@ -69,7 +69,7 @@ export function EvidenceChecklistCard({ reasonCode, evidenceDocs }: EvidenceChec
                 style={{
                   marginRight: '0.4rem',
                   fontWeight: 700,
-                  color: item.satisfied ? '#15803d' : 'var(--diq-muted)',
+                  color: item.satisfied ? 'var(--diq-success)' : 'var(--diq-muted)',
                 }}
               >
                 {item.satisfied ? '✓' : '○'}
