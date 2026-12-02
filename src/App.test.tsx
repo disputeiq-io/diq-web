@@ -1,12 +1,22 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import indexHtml from '../index.html?raw';
 import { App } from './App';
 import { PolicyRulebookView } from './components/PolicyRulebookView';
 import { TriageQueueView } from './components/TriageQueueView';
 import type { DisputeCase } from './types/dispute';
 
+const faviconSvgModules = import.meta.glob<string>('../public/favicon.svg', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
+
 describe('App multi-view sidebar workspace', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
   it('renders active tenant queue and mTLS status in sidebar shell', () => {
     render(<App />);
 
@@ -352,5 +362,94 @@ describe('App multi-view sidebar workspace', () => {
       fireEvent.scroll(scrollBox);
     }
     expect(screen.getByText('Showing 30 of 35 cases')).toBeInTheDocument();
+  });
+
+  it('normalizes root pathname to /queue and sets descriptive document.title on mount', () => {
+    render(<App />);
+
+    expect(window.location.pathname).toBe('/queue');
+    expect(document.title).toContain('Triage Queue');
+  });
+
+  it('updates window.location.pathname and document.title when navigating via sidebar buttons', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: /File Dispute/i }));
+    expect(window.location.pathname).toBe('/file-dispute');
+    expect(document.title).toContain('File Dispute');
+
+    fireEvent.click(screen.getByRole('button', { name: /Policy Rulebook/i }));
+    expect(window.location.pathname).toBe('/policy-rulebook');
+    expect(document.title).toContain('Policy Rulebook');
+
+    fireEvent.click(screen.getByRole('button', { name: /Quality & Resilience Lab/i }));
+    expect(window.location.pathname).toBe('/quality-lab');
+    expect(document.title).toContain('Quality & Resilience Lab');
+
+    fireEvent.click(screen.getByRole('button', { name: /Evidence IDP Lab/i }));
+    expect(window.location.pathname).toBe('/cases/a1000001-0000-4000-8000-000000000001/evidence');
+    expect(document.title).toContain('Evidence IDP Lab');
+
+    fireEvent.click(screen.getByRole('button', { name: /Events & DLQ/i }));
+    expect(window.location.pathname).toBe('/cases/a1000001-0000-4000-8000-000000000001/events');
+    expect(document.title).toContain('Events & DLQ');
+
+    fireEvent.click(screen.getByRole('button', { name: /AI Triage & Copilot/i }));
+    expect(window.location.pathname).toBe('/cases/a1000001-0000-4000-8000-000000000001/ai-triage');
+    expect(document.title).toContain('AI Triage & Copilot');
+  });
+
+  it('navigates directly to /cases/:id/ai-triage when clicking Review Case on NET-ALPHA-9043', () => {
+    render(<App />);
+
+    const row = screen.getByRole('button', { name: 'NET-ALPHA-9043' }).closest('tr');
+    expect(row).not.toBeNull();
+    if (row) {
+      fireEvent.click(within(row).getByRole('button', { name: 'Review Case' }));
+    }
+
+    expect(window.location.pathname).toBe('/cases/a1000002-0000-4000-8000-000000000002/ai-triage');
+    expect(document.title).toContain('NET-ALPHA-9043');
+    expect(document.title).toContain('AI Triage & Copilot');
+  });
+
+  it('renders deep-linked Platform and case-scoped routes directly on initial mount', () => {
+    window.history.replaceState(null, '', '/policy-rulebook');
+    const firstRender = render(<App />);
+
+    expect(screen.getByRole('button', { name: 'Search Rulebook' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/policy-rulebook');
+    firstRender.unmount();
+
+    window.history.replaceState(null, '', '/cases/a1000004-0000-4000-8000-000000000004/ai-triage');
+    render(<App />);
+
+    expect(window.location.pathname).toBe('/cases/a1000004-0000-4000-8000-000000000004/ai-triage');
+    expect(screen.getByText(/Current State: FILED/)).toBeInTheDocument();
+    expect(document.title).toContain('NET-ALPHA-9045');
+  });
+
+  it('syncs active view and selected case on browser popstate events', () => {
+    render(<App />);
+
+    window.history.replaceState(null, '', '/quality-lab');
+    fireEvent(window, new PopStateEvent('popstate'));
+
+    expect(screen.getByRole('tab', { name: /Golden AI Eval Gate/i })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/quality-lab');
+
+    window.history.replaceState(null, '', '/cases/a1000002-0000-4000-8000-000000000002/evidence');
+    fireEvent(window, new PopStateEvent('popstate'));
+
+    expect(screen.getByLabelText('Load Sample Document')).toBeInTheDocument();
+    expect(screen.getByText(/Current State: EVIDENCE_COLLECTION/)).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/cases/a1000002-0000-4000-8000-000000000002/evidence');
+  });
+
+  it('declares SVG favicon link in index.html and ships public/favicon.svg', () => {
+    expect(indexHtml).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg"');
+    const faviconSvg = faviconSvgModules['../public/favicon.svg'];
+    expect(faviconSvg).toBeDefined();
+    expect(faviconSvg).toContain('<svg');
   });
 });

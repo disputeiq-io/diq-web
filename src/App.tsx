@@ -47,6 +47,12 @@ import {
 } from './utils/disputeStateMachine';
 import { extractAndRedactLocally } from './utils/localRedactor';
 import { consumeSseStream } from './utils/sseStream';
+import {
+  buildWorkspacePath,
+  getWorkspacePageTitle,
+  isCaseScopedSection,
+  parseWorkspaceRoute,
+} from './utils/workspaceRouter';
 
 const DEFAULT_SESSION: TenantSession = TENANT_SESSIONS[0] ?? {
   tenantId: '11111111-1111-1111-1111-111111111111',
@@ -360,12 +366,15 @@ export interface AppProps {
 }
 
 export function App({ serviceName = 'DisputeIQ' }: AppProps) {
-  const [activeSection, setActiveSection] = useState<WorkspaceSection>('queue');
+  const initialRoute = useMemo(() => parseWorkspaceRoute(window.location.pathname), []);
+  const [activeSection, setActiveSection] = useState<WorkspaceSection>(initialRoute.section);
   const [selectedTenantId, setSelectedTenantId] = useState<string>(DEFAULT_SESSION.tenantId);
   const [disputes, setDisputes] = useState<readonly DisputeCase[]>(INITIAL_DISPUTES);
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(
-    INITIAL_DISPUTES[0]?.id ?? null,
+    initialRoute.caseId ?? INITIAL_DISPUTES[0]?.id ?? null,
   );
+  const [isDisputesHydrated, setIsDisputesHydrated] = useState(import.meta.env.MODE === 'test');
+  const pendingNavModeRef = useRef<'push' | 'replace' | 'pop'>('replace');
   const [stateFilter, setStateFilter] = useState<DisputeState | 'ALL'>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -411,6 +420,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     }
     const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
     if (!token) {
+      setIsDisputesHydrated(true);
       return;
     }
     let cancelled = false;
@@ -454,6 +464,11 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       })
       .catch(() => {
         // Offline seed mode.
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsDisputesHydrated(true);
+        }
       });
 
     return () => {
@@ -492,6 +507,65 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   const selectedDisputeId = selectedDispute?.id ?? null;
   const isSelectedDisputePersisted =
     selectedDisputeId !== null && persistedCaseIds.has(selectedDisputeId);
+
+  const urlCaseId =
+    selectedCaseId !== null &&
+    (tenantDisputes.some((d) => d.id === selectedCaseId) || !isDisputesHydrated)
+      ? selectedCaseId
+      : selectedDisputeId;
+
+  useEffect(() => {
+    function handlePopState() {
+      const parsed = parseWorkspaceRoute(window.location.pathname);
+      pendingNavModeRef.current = 'pop';
+      setActiveSection(parsed.section);
+      if (parsed.caseId !== null) {
+        setSelectedCaseId(parsed.caseId);
+      }
+    }
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, []);
+
+  useEffect(() => {
+    const targetPath = buildWorkspacePath(activeSection, urlCaseId);
+    const mode = pendingNavModeRef.current;
+    pendingNavModeRef.current = 'replace';
+
+    if (mode !== 'pop' && window.location.pathname !== targetPath) {
+      if (mode === 'push') {
+        window.history.pushState(null, '', targetPath);
+      } else {
+        window.history.replaceState(null, '', targetPath);
+      }
+    }
+
+    const caseReference = isCaseScopedSection(activeSection)
+      ? (selectedDispute?.externalReference ?? null)
+      : null;
+    document.title = getWorkspacePageTitle(activeSection, caseReference, serviceName);
+  }, [activeSection, urlCaseId, selectedDispute?.externalReference, serviceName]);
+
+  function handleNavigateSection(section: WorkspaceSection) {
+    pendingNavModeRef.current = 'push';
+    setActiveSection(section);
+  }
+
+  function handleSelectCase(caseId: string) {
+    if (isCaseScopedSection(activeSection)) {
+      pendingNavModeRef.current = 'push';
+    }
+    setSelectedCaseId(caseId);
+  }
+
+  function handleSelectTenant(tenantId: string) {
+    pendingNavModeRef.current = 'replace';
+    setSelectedTenantId(tenantId);
+    setSelectedCaseId(null);
+  }
 
   useEffect(() => {
     if (
@@ -709,7 +783,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       },
       ...prev,
     ]);
-    setActiveSection('queue');
+    handleNavigateSection('queue');
 
     if (import.meta.env.MODE !== 'test') {
       const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
@@ -1709,14 +1783,9 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         evidenceCount={caseEvidenceDocs.length}
         dlqCount={tenantDlqItems.length}
         knowledgeCount={knowledgeChunks.length}
-        onSelectSection={setActiveSection}
-        onSelectTenant={(tenantId) => {
-          setSelectedTenantId(tenantId);
-          setSelectedCaseId(null);
-        }}
-        onSelectCase={(caseId) => {
-          setSelectedCaseId(caseId);
-        }}
+        onSelectSection={handleNavigateSection}
+        onSelectTenant={handleSelectTenant}
+        onSelectCase={handleSelectCase}
       />
 
       <main className="diq-main">
@@ -1821,8 +1890,8 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
               outboxCount={caseOutboxEvents.length}
               onSearchChange={setSearchTerm}
               onStateFilterChange={setStateFilter}
-              onSelectCase={setSelectedCaseId}
-              onNavigateSection={setActiveSection}
+              onSelectCase={handleSelectCase}
+              onNavigateSection={handleNavigateSection}
             />
           ) : null}
 
