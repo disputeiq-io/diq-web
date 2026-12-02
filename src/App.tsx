@@ -361,6 +361,17 @@ function buildLocalTriageRecommendation(
   };
 }
 
+function extractTenantIdFromHistoryState(state: unknown): string | null {
+  if (typeof state !== 'object' || state === null || !('tenantId' in state)) {
+    return null;
+  }
+  const rawTenantId = (state as { readonly tenantId?: unknown }).tenantId;
+  if (typeof rawTenantId !== 'string') {
+    return null;
+  }
+  return TENANT_SESSIONS.some((session) => session.tenantId === rawTenantId) ? rawTenantId : null;
+}
+
 export interface AppProps {
   readonly serviceName?: string;
 }
@@ -368,7 +379,19 @@ export interface AppProps {
 export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   const initialRoute = useMemo(() => parseWorkspaceRoute(window.location.pathname), []);
   const [activeSection, setActiveSection] = useState<WorkspaceSection>(initialRoute.section);
-  const [selectedTenantId, setSelectedTenantId] = useState<string>(DEFAULT_SESSION.tenantId);
+  const [selectedTenantId, setSelectedTenantId] = useState<string>(() => {
+    const stateTenantId = extractTenantIdFromHistoryState(window.history.state);
+    if (stateTenantId !== null) {
+      return stateTenantId;
+    }
+    if (initialRoute.caseId !== null) {
+      const seedMatch = INITIAL_DISPUTES.find((d) => d.id === initialRoute.caseId);
+      if (seedMatch !== undefined) {
+        return seedMatch.tenantId;
+      }
+    }
+    return DEFAULT_SESSION.tenantId;
+  });
   const [disputes, setDisputes] = useState<readonly DisputeCase[]>(INITIAL_DISPUTES);
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(
     initialRoute.caseId ?? INITIAL_DISPUTES[0]?.id ?? null,
@@ -515,12 +538,23 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       : selectedDisputeId;
 
   useEffect(() => {
-    function handlePopState() {
+    function handlePopState(event: PopStateEvent) {
       const parsed = parseWorkspaceRoute(window.location.pathname);
       pendingNavModeRef.current = 'pop';
+      const stateTenantId = extractTenantIdFromHistoryState(event.state);
+      const matchedCaseTenantId =
+        parsed.caseId !== null
+          ? (disputesRef.current.find((d) => d.id === parsed.caseId)?.tenantId ?? null)
+          : null;
+      const nextTenantId = stateTenantId ?? matchedCaseTenantId;
+      if (nextTenantId !== null) {
+        setSelectedTenantId(nextTenantId);
+      }
       setActiveSection(parsed.section);
       if (parsed.caseId !== null) {
         setSelectedCaseId(parsed.caseId);
+      } else if (nextTenantId !== null) {
+        setSelectedCaseId(null);
       }
     }
 
@@ -534,12 +568,18 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     const targetPath = buildWorkspacePath(activeSection, urlCaseId);
     const mode = pendingNavModeRef.current;
     pendingNavModeRef.current = 'replace';
+    const historyState = { tenantId: activeSession.tenantId };
+    const currentStateTenantId = extractTenantIdFromHistoryState(window.history.state);
 
-    if (mode !== 'pop' && window.location.pathname !== targetPath) {
-      if (mode === 'push') {
-        window.history.pushState(null, '', targetPath);
-      } else {
-        window.history.replaceState(null, '', targetPath);
+    if (mode !== 'pop') {
+      if (window.location.pathname !== targetPath) {
+        if (mode === 'push') {
+          window.history.pushState(historyState, '', targetPath);
+        } else {
+          window.history.replaceState(historyState, '', targetPath);
+        }
+      } else if (currentStateTenantId !== activeSession.tenantId) {
+        window.history.replaceState(historyState, '', targetPath);
       }
     }
 
@@ -547,14 +587,26 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       ? (selectedDispute?.externalReference ?? null)
       : null;
     document.title = getWorkspacePageTitle(activeSection, caseReference, serviceName);
-  }, [activeSection, urlCaseId, selectedDispute?.externalReference, serviceName]);
+  }, [
+    activeSection,
+    activeSession.tenantId,
+    urlCaseId,
+    selectedDispute?.externalReference,
+    serviceName,
+  ]);
 
   function handleNavigateSection(section: WorkspaceSection) {
+    if (section === activeSection) {
+      return;
+    }
     pendingNavModeRef.current = 'push';
     setActiveSection(section);
   }
 
   function handleSelectCase(caseId: string) {
+    if (caseId === selectedCaseId) {
+      return;
+    }
     if (isCaseScopedSection(activeSection)) {
       pendingNavModeRef.current = 'push';
     }
