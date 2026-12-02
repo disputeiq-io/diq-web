@@ -1,4 +1,4 @@
-import { type DragEvent, type SyntheticEvent, useState } from 'react';
+import { type DragEvent, type SyntheticEvent, useRef, useState } from 'react';
 
 import { EVIDENCE_IDP_PRESETS, SAMPLE_RECEIPT_TEXT } from '../data/seedDisputes';
 import type { DisputeCase, DocumentType, EvidenceDocument } from '../types/dispute';
@@ -82,6 +82,7 @@ export function EvidenceIdpView({
   const [docError, setDocError] = useState<string | null>(null);
   const [isDragActive, setIsDragActive] = useState(false);
   const [isUploadingFile, setIsUploadingFile] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (selectedDispute === undefined) {
     return (
@@ -188,7 +189,16 @@ export function EvidenceIdpView({
     }
   }
 
-  function handleDrop(event: DragEvent<HTMLInputElement>) {
+  function handleDragOver(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    setIsDragActive(true);
+  }
+
+  function handleDragLeave() {
+    setIsDragActive(false);
+  }
+
+  function handleDrop(event: DragEvent<HTMLElement>) {
     event.preventDefault();
     setIsDragActive(false);
     const dropped = event.dataTransfer.files[0];
@@ -321,7 +331,7 @@ export function EvidenceIdpView({
             />
           </div>
 
-          <div className="diq-dropzone" data-drag-active={isDragActive ? 'true' : 'false'}>
+          <div style={{ display: 'grid', gap: '0.4rem' }}>
             <label
               htmlFor="evidence-file-upload"
               style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600 }}
@@ -329,18 +339,14 @@ export function EvidenceIdpView({
               Upload Evidence File (.txt, .csv, .json, .md, .pdf)
             </label>
             <input
+              ref={fileInputRef}
               id="evidence-file-upload"
               type="file"
               accept=".txt,.csv,.json,.md,.pdf"
               disabled={isUploadingFile}
               style={{ width: '100%' }}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragActive(true);
-              }}
-              onDragLeave={() => {
-                setIsDragActive(false);
-              }}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
               onDrop={handleDrop}
               onChange={(e) => {
                 const chosen = e.target.files?.[0];
@@ -348,11 +354,28 @@ export function EvidenceIdpView({
                 void processUploadedFile(chosen);
               }}
             />
-            <span style={{ fontSize: '0.71875rem', color: 'var(--diq-muted)' }}>
-              {isUploadingFile
-                ? 'Uploading via presigned document gateway...'
-                : 'Drag and drop or browse (max 5 MB). Presigned upload + automatic PAN/PII redaction.'}
-            </span>
+            <button
+              type="button"
+              className="diq-dropzone"
+              data-drag-active={isDragActive ? 'true' : 'false'}
+              disabled={isUploadingFile}
+              onClick={() => {
+                fileInputRef.current?.click();
+              }}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+            >
+              <span style={{ fontSize: '0.78125rem', fontWeight: 600 }}>
+                {isUploadingFile
+                  ? 'Uploading via presigned document gateway...'
+                  : 'Drop evidence file anywhere here, or click to browse'}
+              </span>
+              <span style={{ fontSize: '0.71875rem', color: 'var(--diq-muted)' }}>
+                Max 5 MB (.txt, .csv, .json, .md, .pdf). Presigned upload + automatic PAN/PII
+                redaction.
+              </span>
+            </button>
           </div>
 
           {docError ? (

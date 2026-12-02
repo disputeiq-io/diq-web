@@ -9,6 +9,20 @@ import { SidebarNav } from './components/SidebarNav';
 import { TriageQueueView } from './components/TriageQueueView';
 import { INITIAL_DISPUTES, TENANT_SESSIONS } from './data/seedDisputes';
 import type { DisputeCase, EvidenceDocument } from './types/dispute';
+import { clearStoredOidcToken, getStoredOidcToken, savePkceSession } from './utils/oidcAuth';
+
+function resolveFetchUrl(input: unknown): string {
+  if (typeof input === 'string') {
+    return input;
+  }
+  if (input instanceof URL) {
+    return input.toString();
+  }
+  if (typeof input === 'object' && input !== null && 'url' in input) {
+    return String((input as { readonly url: unknown }).url);
+  }
+  return '';
+}
 
 function makeDispute(overrides: Partial<DisputeCase> = {}): DisputeCase {
   return {
@@ -51,11 +65,15 @@ describe('P0/P1 workspace features (DIQ-435, DIQ-436)', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', '/');
     window.localStorage.clear();
+    clearStoredOidcToken();
     delete document.documentElement.dataset.theme;
   });
 
   afterEach(() => {
+    clearStoredOidcToken();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   describe('P0 #3 — Role selector, OIDC controls, and RBAC settlement guard', () => {
@@ -169,6 +187,110 @@ describe('P0/P1 workspace features (DIQ-435, DIQ-436)', () => {
       expect(screen.getByRole('button', { name: 'Mark LOST' })).toBeDisabled();
       expect(screen.getByText('Requires TEAM_LEAD role')).toBeInTheDocument();
     });
+
+    it('rejects OIDC PKCE callback fail-closed when stored pkce.state is missing', async () => {
+      vi.stubEnv('VITE_KEYCLOAK_URL', 'https://sso.example.com');
+      window.history.replaceState(null, '', '/queue?code=auth-code-1&state=state-1');
+      window.sessionStorage.setItem('diq-oidc-pkce-verifier', 'verifier-1');
+      window.sessionStorage.removeItem('diq-oidc-pkce-state');
+
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ items: [] }),
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      render(<App enableLiveSync={true} />);
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalled();
+      });
+      const tokenCalls = fetchMock.mock.calls.filter(([url]) =>
+        resolveFetchUrl(url).includes('/protocol/openid-connect/token'),
+      );
+      expect(tokenCalls).toHaveLength(0);
+      expect(getStoredOidcToken()).toBeNull();
+    });
+
+    it('re-hydrates gateway endpoints with OIDC Bearer token after valid PKCE sign-in', async () => {
+      vi.stubEnv('VITE_KEYCLOAK_URL', 'https://sso.example.com');
+      window.history.replaceState(null, '', '/queue?code=auth-code-2&state=state-2');
+      savePkceSession('verifier-2', 'state-2');
+
+      const fetchMock = vi.fn<typeof fetch>((input) => {
+        const url = resolveFetchUrl(input);
+        if (url.includes('/protocol/openid-connect/token')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                access_token: 'oidc-live-jwt',
+                token_type: 'Bearer',
+                expires_in: 300,
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+        }
+        if (url.startsWith('/api/v1/disputes?')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                items: INITIAL_DISPUTES.slice(0, 1),
+                nextCursor: null,
+                hasMore: false,
+                totalCount: 1,
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+        }
+        if (url === '/api/v1/session') {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                tenantId: '11111111-1111-1111-1111-111111111111',
+                tenantName: 'Issuer Alpha',
+                analystEmail: 'lead@issuer-alpha.example',
+                role: 'TEAM_LEAD',
+                roles: ['TEAM_LEAD'],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+        }
+        if (url.startsWith('/api/v1/notifications/stream')) {
+          return Promise.resolve(new Response(null, { status: 200 }));
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ items: [], events: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      render(<App enableLiveSync={true} />);
+
+      await waitFor(() => {
+        expect(getStoredOidcToken()).toBe('oidc-live-jwt');
+      });
+
+      const hasOidcBearer = (prefix: string) =>
+        fetchMock.mock.calls.some(([url, init]) => {
+          const authHeader = (init as { headers?: Record<string, string> } | undefined)?.headers
+            ?.Authorization;
+          return resolveFetchUrl(url).startsWith(prefix) && authHeader === 'Bearer oidc-live-jwt';
+        });
+
+      await waitFor(() => {
+        expect(hasOidcBearer('/api/v1/disputes?')).toBe(true);
+        expect(hasOidcBearer('/api/v1/knowledge/chunks')).toBe(true);
+        expect(hasOidcBearer('/api/v1/session')).toBe(true);
+        expect(hasOidcBearer('/api/v1/disputes/')).toBe(true);
+        expect(hasOidcBearer('/api/v1/notifications/stream')).toBe(true);
+      });
+    });
   });
 
   describe('P0 #4 — Presigned file upload and extraction', () => {
@@ -216,6 +338,39 @@ describe('P0/P1 workspace features (DIQ-435, DIQ-436)', () => {
       expect(callArg.contentType).toBe('text/plain');
       expect(callArg.contentBase64.length).toBeGreaterThan(0);
       expect(callArg.fallbackRawText).toContain('4111-1111-1111-1111');
+    });
+
+    it('accepts drag-and-drop file uploads anywhere on .diq-dropzone', async () => {
+      const dispute = makeDispute();
+      const onUploadEvidenceFile = vi.fn().mockResolvedValue(undefined);
+
+      const { container } = render(
+        <EvidenceIdpView
+          selectedDispute={dispute}
+          evidenceDocs={[]}
+          onSubmitEvidence={vi.fn()}
+          onUploadEvidenceFile={onUploadEvidenceFile}
+        />,
+      );
+
+      const dropzone = container.querySelector('.diq-dropzone');
+      expect(dropzone).not.toBeNull();
+      const droppedFile = new File(['Order ID: ORD-DROP-1'], 'dropped-pod.txt', {
+        type: 'text/plain',
+      });
+      if (dropzone) {
+        fireEvent.dragOver(dropzone);
+        expect(dropzone).toHaveAttribute('data-drag-active', 'true');
+        fireEvent.drop(dropzone, { dataTransfer: { files: [droppedFile] } });
+      }
+
+      await waitFor(() => {
+        expect(onUploadEvidenceFile).toHaveBeenCalledTimes(1);
+      });
+      expect(onUploadEvidenceFile.mock.calls[0]?.[0]).toMatchObject({
+        caseId: dispute.id,
+        fileName: 'dropped-pod.txt',
+      });
     });
 
     it('redacts uploaded file content locally in App standalone mode', async () => {

@@ -429,9 +429,13 @@ function extractTenantIdFromHistoryState(state: unknown): string | null {
 
 export interface AppProps {
   readonly serviceName?: string;
+  readonly enableLiveSync?: boolean;
 }
 
-export function App({ serviceName = 'DisputeIQ' }: AppProps) {
+export function App({
+  serviceName = 'DisputeIQ',
+  enableLiveSync = import.meta.env.MODE !== 'test',
+}: AppProps) {
   const initialRoute = useMemo(() => parseWorkspaceRoute(window.location.pathname), []);
   const [activeSection, setActiveSection] = useState<WorkspaceSection>(initialRoute.section);
   const [selectedTenantId, setSelectedTenantId] = useState<string>(() => {
@@ -515,8 +519,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     stateFilter,
     searchTerm,
   });
-  const isActiveTenantHydrated =
-    import.meta.env.MODE === 'test' || hydratedTenantId === activeSession.tenantId;
+  const isActiveTenantHydrated = !enableLiveSync || hydratedTenantId === activeSession.tenantId;
 
   const activeRoles: readonly string[] = sessionRoles.length > 0 ? sessionRoles : [activeRole];
   const hasSupervisorRole = activeRoles.some((r) =>
@@ -537,7 +540,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   }, [themePreference]);
 
   useEffect(() => {
-    if (import.meta.env.MODE === 'test' || !oidcConfigured) {
+    if (!enableLiveSync || !oidcConfigured) {
       return;
     }
     const url = new URL(window.location.href);
@@ -547,7 +550,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       return;
     }
     const pkce = consumePkceSession();
-    if (!pkce.verifier || (pkce.state && pkce.state !== state)) {
+    if (!pkce.verifier || !pkce.state || pkce.state !== state) {
       return;
     }
     const redirectUri = `${url.origin}${url.pathname}`;
@@ -567,10 +570,10 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       .catch(() => {
         // Ignore failed callback exchange and keep dev-token fallback.
       });
-  }, [oidcConfigured]);
+  }, [enableLiveSync, oidcConfigured]);
 
   useEffect(() => {
-    if (import.meta.env.MODE === 'test' || backendMode !== 'gateway-live') {
+    if (!enableLiveSync || backendMode !== 'gateway-live') {
       setSessionRoles([]);
       return;
     }
@@ -605,10 +608,10 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     return () => {
       cancelled = true;
     };
-  }, [activeSession.tenantId, activeRole, backendMode, oidcSignedIn]);
+  }, [activeSession.tenantId, activeRole, backendMode, enableLiveSync, oidcSignedIn]);
 
   useEffect(() => {
-    if (import.meta.env.MODE === 'test') {
+    if (!enableLiveSync) {
       return;
     }
     const token = resolveAuthToken(activeSession.tenantId, activeRole);
@@ -635,10 +638,10 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     return () => {
       cancelled = true;
     };
-  }, [activeSession.tenantId, activeRole]);
+  }, [activeSession.tenantId, activeRole, enableLiveSync, oidcSignedIn]);
 
   useEffect(() => {
-    if (import.meta.env.MODE === 'test') {
+    if (!enableLiveSync) {
       return;
     }
     const token = resolveAuthToken(activeSession.tenantId, activeRole);
@@ -779,7 +782,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       cancelled = true;
       controller.abort();
     };
-  }, [activeSession.tenantId, activeRole, stateFilter, searchTerm]);
+  }, [activeSession.tenantId, activeRole, enableLiveSync, oidcSignedIn, stateFilter, searchTerm]);
 
   const tenantDisputes = useMemo(
     () => disputes.filter((d) => d.tenantId === activeSession.tenantId),
@@ -1003,7 +1006,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
 
   useEffect(() => {
     if (
-      import.meta.env.MODE === 'test' ||
+      !enableLiveSync ||
       backendMode !== 'gateway-live' ||
       selectedDisputeId === null ||
       !isSelectedDisputePersisted
@@ -1098,12 +1101,14 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     activeSession.tenantId,
     activeRole,
     backendMode,
+    enableLiveSync,
+    oidcSignedIn,
     selectedDisputeId,
     isSelectedDisputePersisted,
   ]);
 
   useEffect(() => {
-    if (import.meta.env.MODE === 'test' || backendMode !== 'gateway-live') {
+    if (!enableLiveSync || backendMode !== 'gateway-live') {
       setSseStatus('local-only');
       return;
     }
@@ -1199,6 +1204,8 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     activeSession.tenantId,
     activeRole,
     backendMode,
+    enableLiveSync,
+    oidcSignedIn,
     selectedDisputeId,
     isSelectedDisputePersisted,
   ]);
@@ -1242,7 +1249,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     ]);
     handleNavigateSection('queue');
 
-    if (import.meta.env.MODE !== 'test') {
+    if (enableLiveSync) {
       const submittedTenantId = activeSession.tenantId;
       const token = resolveAuthToken(submittedTenantId, activeRole);
       if (token) {
@@ -1369,7 +1376,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     const nowIso = new Date().toISOString();
     recordLocalTransition(caseId, targetState, nowIso);
 
-    if (import.meta.env.MODE === 'test') {
+    if (!enableLiveSync) {
       setTransitionNotice(`Case ${current.externalReference} transitioned to ${targetState}.`);
       return;
     }
@@ -1433,7 +1440,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       return;
     }
 
-    if (import.meta.env.MODE === 'test') {
+    if (!enableLiveSync) {
       for (const step of steps) {
         recordLocalTransition(caseId, step, new Date().toISOString());
       }
@@ -1507,7 +1514,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       submission.rawText,
     );
 
-    if (import.meta.env.MODE !== 'test') {
+    if (enableLiveSync) {
       const token = resolveAuthToken(activeSession.tenantId, activeRole);
       if (token) {
         void fetch('/api/v1/documents/extract', {
@@ -1556,7 +1563,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       upload.fallbackRawText,
     );
 
-    if (import.meta.env.MODE === 'test') {
+    if (!enableLiveSync) {
       return;
     }
 
@@ -1628,7 +1635,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     };
     setDlqItems((prev) => [optimisticDlq, ...prev]);
 
-    if (import.meta.env.MODE !== 'test') {
+    if (enableLiveSync) {
       const token = resolveAuthToken(activeSession.tenantId, activeRole);
       if (token) {
         void fetch('/api/v1/notifications/events', {
@@ -1697,7 +1704,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       });
     }
 
-    if (import.meta.env.MODE !== 'test') {
+    if (enableLiveSync) {
       const token = resolveAuthToken(activeSession.tenantId, activeRole);
       if (token) {
         void fetch(`/api/v1/notifications/dlq/${dlqId}/replay`, {
@@ -1742,7 +1749,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     });
     setKnowledgeChunks(localMatches.length > 0 ? localMatches : SEED_KNOWLEDGE_CHUNKS);
 
-    if (import.meta.env.MODE !== 'test') {
+    if (enableLiveSync) {
       const token = resolveAuthToken(activeSession.tenantId, activeRole);
       if (token) {
         void fetch('/api/v1/knowledge/search', {
@@ -1790,7 +1797,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     };
     setKnowledgeChunks((prev) => [createdChunk, ...prev]);
 
-    if (import.meta.env.MODE !== 'test') {
+    if (enableLiveSync) {
       const token = resolveAuthToken(activeSession.tenantId, activeRole);
       if (token) {
         void fetch('/api/v1/knowledge/sources', {
@@ -1883,7 +1890,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       ...prev,
     ]);
 
-    if (import.meta.env.MODE === 'test') {
+    if (!enableLiveSync) {
       const steps = getPathToAwaitingReview(dispute.state);
       for (const step of steps) {
         recordLocalTransition(dispute.id, step, new Date().toISOString());
@@ -1956,7 +1963,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       ...prev,
     ]);
 
-    if (import.meta.env.MODE !== 'test') {
+    if (enableLiveSync) {
       const token = resolveAuthToken(activeSession.tenantId, activeRole);
       if (token) {
         if (persistedCaseIds.has(caseId) && isServerUuid(recommendationId)) {
@@ -2035,7 +2042,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       ingestedAt: nowIso,
     };
 
-    if (import.meta.env.MODE === 'test') {
+    if (!enableLiveSync) {
       setTimelineEvents((prev) => [localEvent, ...prev]);
       setLivePushCount((count) => count + 1);
       return;
@@ -2207,7 +2214,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     );
 
     const copilotToken = resolveAuthToken(activeSession.tenantId, activeRole);
-    if (import.meta.env.MODE === 'test' || !copilotToken) {
+    if (!enableLiveSync || !copilotToken) {
       const local = buildLocalCopilotReply(dispute, trimmed, caseDocs.length, knowledgeChunks);
       const replyMsg: CopilotMessage = {
         id: copilotMsgId,
@@ -2244,7 +2251,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   }
 
   function handleRunGoldenEvals() {
-    if (import.meta.env.MODE === 'test') {
+    if (!enableLiveSync) {
       setEvalReport(buildLocalGoldenEvalReport());
       return;
     }
@@ -2285,7 +2292,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       executedOnVirtualThreads: true,
     };
 
-    if (import.meta.env.MODE === 'test') {
+    if (!enableLiveSync) {
       setStormReport(localReport);
       return;
     }
@@ -2371,7 +2378,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
 
   function handleLoadMoreDisputes() {
     if (
-      import.meta.env.MODE === 'test' ||
+      !enableLiveSync ||
       backendMode !== 'gateway-live' ||
       !hasMoreServerDisputes ||
       disputesNextCursor === null ||
