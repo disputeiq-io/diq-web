@@ -566,6 +566,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
             if (
               isUnfiltered &&
               activeSelectedId !== null &&
+              isServerUuid(activeSelectedId) &&
               !isSeedCaseSelected &&
               !items.some((d) => d.id === activeSelectedId)
             ) {

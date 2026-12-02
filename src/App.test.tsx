@@ -837,4 +837,102 @@ describe('App multi-view sidebar workspace', () => {
 
     expect(screen.getByText('Showing 50 of 50 cases')).toBeInTheDocument();
   });
+
+  it('caps visibleCount on tall viewports and respects isLoadingMore to prevent unbounded load loops', () => {
+    const makeRows = (count: number): DisputeCase[] =>
+      Array.from({ length: count }, (_, idx) => ({
+        id: `tall-row-${String(idx + 1)}`,
+        tenantId: '11111111-1111-1111-1111-111111111111',
+        externalReference: `TALL-ROW-${String(idx + 1).padStart(3, '0')}`,
+        cardNetwork: 'CARDNET_SYNTH',
+        reasonCode: '10.4-CARD-ABSENT-FRAUD',
+        amountCents: 10000,
+        currency: 'USD',
+        merchantName: `Tall Merchant ${String(idx + 1)}`,
+        cardholderClaim: 'Claim.',
+        state: 'FILED',
+        responseDeadline: '2026-12-30T00:00:00.000Z',
+        createdAt: '2026-11-29T00:00:00.000Z',
+      }));
+
+    const rows = makeRows(25);
+    const onLoadMore = vi.fn();
+
+    const origClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+    const origScrollHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight');
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      get() {
+        return (this as HTMLElement).classList.contains('diq-table-scroll') ? 900 : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+      configurable: true,
+      get() {
+        return (this as HTMLElement).classList.contains('diq-table-scroll') ? 400 : 0;
+      },
+    });
+
+    try {
+      const { rerender } = render(
+        <TriageQueueView
+          tenantName="Issuer Alpha"
+          tenantDisputes={rows}
+          filteredDisputes={rows}
+          selectedDispute={rows[0]}
+          stateFilter="ALL"
+          searchTerm=""
+          evidenceCount={0}
+          outboxCount={0}
+          pageSize={25}
+          totalServerCount={50}
+          hasMoreServerRows={true}
+          isLoadingMore={false}
+          onLoadMore={onLoadMore}
+          onSearchChange={vi.fn()}
+          onStateFilterChange={vi.fn()}
+          onSelectCase={vi.fn()}
+          onNavigateSection={vi.fn()}
+        />,
+      );
+
+      expect(onLoadMore).toHaveBeenCalledTimes(1);
+
+      onLoadMore.mockClear();
+      rerender(
+        <TriageQueueView
+          tenantName="Issuer Alpha"
+          tenantDisputes={rows}
+          filteredDisputes={rows}
+          selectedDispute={rows[0]}
+          stateFilter="ALL"
+          searchTerm=""
+          evidenceCount={0}
+          outboxCount={0}
+          pageSize={25}
+          totalServerCount={50}
+          hasMoreServerRows={true}
+          isLoadingMore={true}
+          onLoadMore={onLoadMore}
+          onSearchChange={vi.fn()}
+          onStateFilterChange={vi.fn()}
+          onSelectCase={vi.fn()}
+          onNavigateSection={vi.fn()}
+        />,
+      );
+
+      expect(onLoadMore).not.toHaveBeenCalled();
+    } finally {
+      if (origClientHeight) {
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', origClientHeight);
+      } else {
+        delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+      }
+      if (origScrollHeight) {
+        Object.defineProperty(HTMLElement.prototype, 'scrollHeight', origScrollHeight);
+      } else {
+        delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
+      }
+    }
+  });
 });

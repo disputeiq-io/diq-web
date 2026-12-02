@@ -86,39 +86,58 @@ export function TriageQueueView({
 }: TriageQueueViewProps) {
   const [visibleCount, setVisibleCount] = useState(pageSize);
   const scrollBoxRef = useRef<HTMLDivElement | null>(null);
+  const lastRequestedMoreAtCountRef = useRef<number | null>(null);
 
   useEffect(() => {
     setVisibleCount(pageSize);
+    lastRequestedMoreAtCountRef.current = null;
   }, [tenantName, stateFilter, searchTerm, pageSize]);
 
   const visibleDisputes = filteredDisputes.slice(0, visibleCount);
+  const maxVisibleCount = hasMoreServerRows
+    ? filteredDisputes.length + pageSize
+    : filteredDisputes.length;
   const hasMore = visibleCount < filteredDisputes.length || hasMoreServerRows;
   const effectiveTotalCount = totalServerCount ?? filteredDisputes.length;
   const effectiveHeaderTotal = tenantTotalCount ?? totalServerCount ?? tenantDisputes.length;
 
   useEffect(() => {
     const el = scrollBoxRef.current;
-    if (!el || el.clientHeight <= 0 || !hasMore) {
+    if (!el || el.clientHeight <= 0 || !hasMore || isLoadingMore) {
       return;
     }
     if (el.scrollHeight <= el.clientHeight + 24) {
-      if (visibleCount < filteredDisputes.length || hasMoreServerRows) {
-        setVisibleCount((prev) =>
-          hasMoreServerRows ? prev + pageSize : Math.min(prev + pageSize, filteredDisputes.length),
-        );
+      if (visibleCount < maxVisibleCount) {
+        setVisibleCount((prev) => Math.min(prev + pageSize, maxVisibleCount));
       }
-      if (visibleCount >= filteredDisputes.length && hasMoreServerRows && onLoadMore) {
+      if (
+        visibleCount >= filteredDisputes.length &&
+        hasMoreServerRows &&
+        onLoadMore &&
+        lastRequestedMoreAtCountRef.current !== filteredDisputes.length
+      ) {
+        lastRequestedMoreAtCountRef.current = filteredDisputes.length;
         onLoadMore();
       }
     }
-  }, [visibleCount, filteredDisputes.length, pageSize, hasMore, hasMoreServerRows, onLoadMore]);
+  }, [
+    visibleCount,
+    maxVisibleCount,
+    filteredDisputes.length,
+    pageSize,
+    hasMore,
+    hasMoreServerRows,
+    isLoadingMore,
+    onLoadMore,
+  ]);
 
   function loadNextBatch() {
+    if (isLoadingMore) {
+      return;
+    }
     const nextVisible = visibleCount + pageSize;
-    if (visibleCount < filteredDisputes.length || hasMoreServerRows) {
-      setVisibleCount((prev) =>
-        hasMoreServerRows ? prev + pageSize : Math.min(prev + pageSize, filteredDisputes.length),
-      );
+    if (visibleCount < maxVisibleCount) {
+      setVisibleCount((prev) => Math.min(prev + pageSize, maxVisibleCount));
     }
     if (nextVisible >= filteredDisputes.length && hasMoreServerRows && onLoadMore) {
       onLoadMore();
