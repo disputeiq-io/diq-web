@@ -5,9 +5,11 @@ import type {
   AnalystFeedbackRecord,
   CopilotMessage,
   DisputeCase,
+  EvidenceDocument,
 } from '../types/dispute';
 import { isPostReviewState, isPreReviewState } from '../utils/disputeStateMachine';
 import { CaseCopilotPanel } from './CaseCopilotPanel';
+import { EvidenceChecklistCard } from './EvidenceChecklistCard';
 
 export interface PolicyRagAndAiViewProps {
   readonly selectedDispute: DisputeCase | undefined;
@@ -16,6 +18,7 @@ export interface PolicyRagAndAiViewProps {
   readonly analystFeedback: AnalystFeedbackRecord | undefined;
   readonly copilotMessages: readonly CopilotMessage[];
   readonly isCopilotStreaming: boolean;
+  readonly evidenceDocs?: readonly EvidenceDocument[];
   readonly onRunAgentTriage: (dispute: DisputeCase) => void;
   readonly onAdvanceToAwaitingReview: (caseId: string) => void;
   readonly onSubmitHumanDecision: (
@@ -37,6 +40,7 @@ export function PolicyRagAndAiView({
   analystFeedback,
   copilotMessages,
   isCopilotStreaming,
+  evidenceDocs = [],
   onRunAgentTriage,
   onAdvanceToAwaitingReview,
   onSubmitHumanDecision,
@@ -128,6 +132,12 @@ export function PolicyRagAndAiView({
 
       {activeTab === 'triage' ? (
         <div className="diq-card" style={{ display: 'grid', gap: '0.875rem' }}>
+          {selectedDispute !== undefined ? (
+            <EvidenceChecklistCard
+              reasonCode={selectedDispute.reasonCode}
+              evidenceDocs={evidenceDocs}
+            />
+          ) : null}
           {activeRecommendation === undefined ? (
             <p style={{ margin: 0, fontSize: '0.84375rem', color: 'var(--diq-muted)' }}>
               Click <strong>Run LangGraph4j Triage</strong> above to execute the 6-node stateful

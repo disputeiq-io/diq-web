@@ -4,6 +4,7 @@ import { isPreReviewState } from '../utils/disputeStateMachine';
 export interface CaseLifecycleStepperProps {
   readonly dispute: DisputeCase;
   readonly isAdvancing: boolean;
+  readonly canSettleOutcome?: boolean;
   readonly onAdvanceToAwaitingReview: (caseId: string) => void;
   readonly onTransitionState: (caseId: string, targetState: DisputeState) => void;
 }
@@ -42,6 +43,7 @@ function buildLifecycleStages(currentState: DisputeState): readonly DisputeState
 export function CaseLifecycleStepper({
   dispute,
   isAdvancing,
+  canSettleOutcome = true,
   onAdvanceToAwaitingReview,
   onTransitionState,
 }: CaseLifecycleStepperProps) {
@@ -91,12 +93,12 @@ export function CaseLifecycleStepper({
           {isExpired ? (
             <span
               style={{
-                border: '1px solid #b91c1c',
+                border: '1px solid var(--diq-danger)',
                 borderRadius: 999,
                 padding: '0.15rem 0.6rem',
                 fontSize: '0.75rem',
                 fontWeight: 600,
-                color: '#b91c1c',
+                color: 'var(--diq-danger)',
               }}
             >
               EXPIRED
@@ -132,40 +134,57 @@ export function CaseLifecycleStepper({
             <>
               <button
                 type="button"
+                disabled={!canSettleOutcome}
+                title={canSettleOutcome ? undefined : 'Requires TEAM_LEAD role'}
                 onClick={() => {
                   onTransitionState(dispute.id, 'WON');
                 }}
                 style={{
                   padding: '0.3rem 0.65rem',
                   borderRadius: 6,
-                  border: '1px solid #15803d',
+                  border: '1px solid var(--diq-success)',
                   backgroundColor: 'rgba(21, 128, 61, 0.12)',
-                  color: '#15803d',
+                  color: 'var(--diq-success)',
                   fontSize: '0.75rem',
                   fontWeight: 600,
-                  cursor: 'pointer',
+                  cursor: canSettleOutcome ? 'pointer' : 'not-allowed',
+                  opacity: canSettleOutcome ? 1 : 0.5,
                 }}
               >
                 Mark WON
               </button>
               <button
                 type="button"
+                disabled={!canSettleOutcome}
+                title={canSettleOutcome ? undefined : 'Requires TEAM_LEAD role'}
                 onClick={() => {
                   onTransitionState(dispute.id, 'LOST');
                 }}
                 style={{
                   padding: '0.3rem 0.65rem',
                   borderRadius: 6,
-                  border: '1px solid #b91c1c',
+                  border: '1px solid var(--diq-danger)',
                   backgroundColor: 'rgba(185, 28, 28, 0.1)',
-                  color: '#b91c1c',
+                  color: 'var(--diq-danger)',
                   fontSize: '0.75rem',
                   fontWeight: 600,
-                  cursor: 'pointer',
+                  cursor: canSettleOutcome ? 'pointer' : 'not-allowed',
+                  opacity: canSettleOutcome ? 1 : 0.5,
                 }}
               >
                 Mark LOST
               </button>
+              {!canSettleOutcome ? (
+                <span
+                  style={{
+                    fontSize: '0.75rem',
+                    color: 'var(--diq-muted)',
+                    alignSelf: 'center',
+                  }}
+                >
+                  Requires TEAM_LEAD role
+                </span>
+              ) : null}
             </>
           ) : null}
         </div>
@@ -208,7 +227,7 @@ export function CaseLifecycleStepper({
                     : isCompleted
                       ? 'rgba(21, 128, 61, 0.1)'
                       : 'var(--diq-bg)',
-                  color: isCompleted && !isActive ? '#15803d' : 'var(--diq-text)',
+                  color: isCompleted && !isActive ? 'var(--diq-success)' : 'var(--diq-text)',
                 }}
               >
                 {isCompleted ? '✓ ' : ''}

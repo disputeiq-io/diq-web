@@ -1,6 +1,8 @@
-import { type UIEvent, useEffect, useRef, useState } from 'react';
+import { type UIEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DisputeCase, DisputeState, WorkspaceSection } from '../types/dispute';
+import { computeSlaStatus } from '../utils/slaStatus';
+import { type QueueSortMode, sortDisputes } from '../utils/sortDisputes';
 
 interface StatusMeta {
   readonly label: string;
@@ -46,6 +48,8 @@ export interface TriageQueueViewProps {
   readonly tenantTotalCount?: number | null;
   readonly hasMoreServerRows?: boolean;
   readonly isLoadingMore?: boolean;
+  readonly sortMode?: QueueSortMode;
+  readonly onSortModeChange?: (mode: QueueSortMode) => void;
   readonly onLoadMore?: () => void;
   readonly onSearchChange: (value: string) => void;
   readonly onStateFilterChange: (value: 'ALL' | DisputeState) => void;
@@ -78,6 +82,8 @@ export function TriageQueueView({
   tenantTotalCount = null,
   hasMoreServerRows = false,
   isLoadingMore = false,
+  sortMode,
+  onSortModeChange,
   onLoadMore,
   onSearchChange,
   onStateFilterChange,
@@ -85,21 +91,69 @@ export function TriageQueueView({
   onNavigateSection,
 }: TriageQueueViewProps) {
   const [visibleCount, setVisibleCount] = useState(pageSize);
+  const [localSortMode, setLocalSortMode] = useState<QueueSortMode>('none');
   const scrollBoxRef = useRef<HTMLDivElement | null>(null);
   const lastRequestedMoreAtCountRef = useRef<number | null>(null);
+
+  const effectiveSortMode = sortMode ?? localSortMode;
+  const updateSortMode = (next: QueueSortMode) => {
+    if (onSortModeChange !== undefined) {
+      onSortModeChange(next);
+    } else {
+      setLocalSortMode(next);
+    }
+  };
 
   useEffect(() => {
     setVisibleCount(pageSize);
     lastRequestedMoreAtCountRef.current = null;
   }, [tenantName, stateFilter, searchTerm, pageSize]);
 
-  const visibleDisputes = filteredDisputes.slice(0, visibleCount);
+  const sortedDisputes = useMemo(
+    () => sortDisputes(filteredDisputes, effectiveSortMode),
+    [filteredDisputes, effectiveSortMode],
+  );
+
+  const visibleDisputes = sortedDisputes.slice(0, visibleCount);
   const maxVisibleCount = hasMoreServerRows
     ? filteredDisputes.length + pageSize
     : filteredDisputes.length;
   const hasMore = visibleCount < filteredDisputes.length || hasMoreServerRows;
   const effectiveTotalCount = totalServerCount ?? filteredDisputes.length;
   const effectiveHeaderTotal = tenantTotalCount ?? totalServerCount ?? tenantDisputes.length;
+
+  function toggleAmountSort() {
+    updateSortMode(
+      effectiveSortMode === 'amount-asc'
+        ? 'amount-desc'
+        : effectiveSortMode === 'amount-desc'
+          ? 'none'
+          : 'amount-asc',
+    );
+  }
+
+  function toggleDeadlineSort() {
+    updateSortMode(
+      effectiveSortMode === 'deadline-asc'
+        ? 'deadline-desc'
+        : effectiveSortMode === 'deadline-desc'
+          ? 'none'
+          : 'deadline-asc',
+    );
+  }
+
+  const amountAriaSort =
+    effectiveSortMode === 'amount-asc'
+      ? 'ascending'
+      : effectiveSortMode === 'amount-desc'
+        ? 'descending'
+        : 'none';
+  const deadlineAriaSort =
+    effectiveSortMode === 'deadline-asc'
+      ? 'ascending'
+      : effectiveSortMode === 'deadline-desc'
+        ? 'descending'
+        : 'none';
 
   useEffect(() => {
     const el = scrollBoxRef.current;
@@ -291,11 +345,38 @@ export function TriageQueueView({
                 <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
                   Reason Code
                 </th>
-                <th scope="col" style={{ padding: '0.6rem 0.75rem', textAlign: 'right' }}>
-                  Amount
+                <th
+                  scope="col"
+                  aria-sort={amountAriaSort}
+                  style={{ padding: '0.6rem 0.75rem', textAlign: 'right' }}
+                >
+                  <button
+                    type="button"
+                    className="diq-sort-btn"
+                    onClick={toggleAmountSort}
+                    style={{ justifyContent: 'flex-end', width: '100%' }}
+                  >
+                    Amount{' '}
+                    <span aria-hidden="true">
+                      {amountAriaSort === 'ascending'
+                        ? '↑'
+                        : amountAriaSort === 'descending'
+                          ? '↓'
+                          : '↕'}
+                    </span>
+                  </button>
                 </th>
-                <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
-                  Deadline
+                <th scope="col" aria-sort={deadlineAriaSort} style={{ padding: '0.6rem 0.75rem' }}>
+                  <button type="button" className="diq-sort-btn" onClick={toggleDeadlineSort}>
+                    Deadline{' '}
+                    <span aria-hidden="true">
+                      {deadlineAriaSort === 'ascending'
+                        ? '↑'
+                        : deadlineAriaSort === 'descending'
+                          ? '↓'
+                          : '↕'}
+                    </span>
+                  </button>
                 </th>
                 <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
                   Status
@@ -308,6 +389,7 @@ export function TriageQueueView({
             <tbody>
               {visibleDisputes.map((item) => {
                 const meta = STATUS_META[item.state];
+                const sla = computeSlaStatus(item.responseDeadline, item.state);
                 const isSelected = selectedDispute?.id === item.id;
                 return (
                   <tr
@@ -351,7 +433,23 @@ export function TriageQueueView({
                       {formatCurrency(item.amountCents, item.currency)}
                     </td>
                     <td style={{ padding: '0.6rem 0.75rem', fontVariantNumeric: 'tabular-nums' }}>
-                      {formatDate(item.responseDeadline)}
+                      <div
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.45rem',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span>{formatDate(item.responseDeadline)}</span>
+                        <span
+                          className="diq-pill diq-sla-pill"
+                          data-sla-tone={sla.tone}
+                          style={{ whiteSpace: 'nowrap' }}
+                        >
+                          <span aria-hidden="true">{sla.symbol}</span> {sla.label}
+                        </span>
+                      </div>
                     </td>
                     <td style={{ padding: '0.6rem 0.75rem' }}>
                       <span className="diq-pill" style={{ whiteSpace: 'nowrap' }}>
@@ -392,7 +490,13 @@ export function TriageQueueView({
             Showing {String(visibleDisputes.length)} of {String(effectiveTotalCount)} cases
           </span>
           {hasMore ? (
-            <span>{isLoadingMore ? 'Loading more cases...' : 'Scroll down to load more'}</span>
+            <span>
+              {isLoadingMore
+                ? 'Loading more cases...'
+                : hasMoreServerRows && effectiveSortMode !== 'none'
+                  ? 'Sorting loaded cases — scroll to load more'
+                  : 'Scroll down to load more'}
+            </span>
           ) : null}
         </div>
       </div>

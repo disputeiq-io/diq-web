@@ -68,11 +68,16 @@ export interface EvidencePreset {
   readonly rawText: string;
 }
 
+export type AnalystRole = 'TEAM_LEAD' | 'DISPUTE_ANALYST';
+
+export type ThemePreference = 'system' | 'light' | 'dark';
+
 export interface TenantSession {
   readonly tenantId: string;
   readonly tenantName: string;
   readonly analystEmail: string;
   readonly role: string;
+  readonly roles?: readonly string[];
 }
 
 export interface CaseOutboxEvent {

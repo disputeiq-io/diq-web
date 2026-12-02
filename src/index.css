@@ -6,10 +6,54 @@
   --diq-text: #18181b;
   --diq-muted: #52525b;
   --diq-accent: #1d4ed8;
+  --diq-success: #15803d;
+  --diq-danger: #b91c1c;
+  --diq-warning: #b45309;
   --diq-sidebar-width: 268px;
   --diq-main-pad-y: 1.25rem;
   --diq-main-pad-x: 1.5rem;
   --diq-gap: 0.875rem;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --diq-bg: #fafafa;
+  --diq-surface: #ffffff;
+  --diq-border: #e4e4e7;
+  --diq-text: #18181b;
+  --diq-muted: #52525b;
+  --diq-accent: #1d4ed8;
+  --diq-success: #15803d;
+  --diq-danger: #b91c1c;
+  --diq-warning: #b45309;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --diq-bg: #09090b;
+  --diq-surface: #18181b;
+  --diq-border: #27272a;
+  --diq-text: #f4f4f5;
+  --diq-muted: #a1a1aa;
+  --diq-accent: #3b82f6;
+  --diq-success: #4ade80;
+  --diq-danger: #f87171;
+  --diq-warning: #fbbf24;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --diq-bg: #09090b;
+    --diq-surface: #18181b;
+    --diq-border: #27272a;
+    --diq-text: #f4f4f5;
+    --diq-muted: #a1a1aa;
+    --diq-accent: #3b82f6;
+    --diq-success: #4ade80;
+    --diq-danger: #f87171;
+    --diq-warning: #fbbf24;
+  }
 }
 
 *,
@@ -133,6 +177,121 @@ body {
   font-size: 0.75rem;
   background-color: var(--diq-bg);
   font-variant-numeric: tabular-nums;
+}
+
+.diq-sla-pill[data-sla-tone='closed'] {
+  border-color: var(--diq-success);
+  color: var(--diq-success);
+}
+
+.diq-sla-pill[data-sla-tone='expired'],
+.diq-sla-pill[data-sla-tone='critical'] {
+  border-color: var(--diq-danger);
+  color: var(--diq-danger);
+  background-color: rgba(185, 28, 28, 0.08);
+}
+
+.diq-sla-pill[data-sla-tone='warning'] {
+  border-color: var(--diq-warning);
+  color: var(--diq-warning);
+  background-color: rgba(217, 119, 6, 0.08);
+}
+
+.diq-sla-pill[data-sla-tone='ok'] {
+  border-color: var(--diq-border);
+  color: var(--diq-muted);
+}
+
+:root[data-theme='dark'] .diq-sla-pill[data-sla-tone='closed'] {
+  border-color: var(--diq-success);
+  color: var(--diq-success);
+}
+
+:root[data-theme='dark'] .diq-sla-pill[data-sla-tone='expired'],
+:root[data-theme='dark'] .diq-sla-pill[data-sla-tone='critical'] {
+  border-color: var(--diq-danger);
+  color: var(--diq-danger);
+}
+
+:root[data-theme='dark'] .diq-sla-pill[data-sla-tone='warning'] {
+  border-color: var(--diq-warning);
+  color: var(--diq-warning);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .diq-sla-pill[data-sla-tone='closed'] {
+    border-color: var(--diq-success);
+    color: var(--diq-success);
+  }
+
+  :root:not([data-theme='light']) .diq-sla-pill[data-sla-tone='expired'],
+  :root:not([data-theme='light']) .diq-sla-pill[data-sla-tone='critical'] {
+    border-color: var(--diq-danger);
+    color: var(--diq-danger);
+  }
+
+  :root:not([data-theme='light']) .diq-sla-pill[data-sla-tone='warning'] {
+    border-color: var(--diq-warning);
+    color: var(--diq-warning);
+  }
+}
+
+.diq-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+}
+
+.diq-theme-btn {
+  flex: 1 1 0;
+  padding: 0.3rem 0.45rem;
+  border-radius: 5px;
+  border: 1px solid var(--diq-border);
+  background-color: var(--diq-bg);
+  color: var(--diq-text);
+  font-size: 0.72rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.diq-theme-btn[aria-pressed='true'] {
+  border-color: var(--diq-accent);
+  background-color: rgba(37, 99, 235, 0.14);
+  font-weight: 700;
+}
+
+.diq-dropzone {
+  width: 100%;
+  border: 1.5px dashed var(--diq-border);
+  border-radius: 6px;
+  background-color: var(--diq-bg);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 0.65rem 0.75rem;
+  display: grid;
+  gap: 0.3rem;
+  cursor: pointer;
+}
+
+.diq-dropzone[data-drag-active='true'] {
+  border-color: var(--diq-accent);
+  background-color: rgba(37, 99, 235, 0.08);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--diq-accent);
+  outline-offset: 2px;
 }
 
 .diq-input,
