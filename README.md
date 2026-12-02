@@ -5,11 +5,11 @@ Responsive React 19 + TypeScript + Vite analyst triage console and conversationa
 ## Workspace Architecture
 
 - **Case Workspace**:
-  - **Triage Queue** (`TriageQueueView`): Multi-tenant KPI strip, status/search filtering, scrollable case table with offset-triggered progressive loading, and a sticky selected-case action footer (`Open Evidence IDP`, `Open Event Outbox & DLQ`, `Open AI Triage`).
+  - **Triage Queue** (`TriageQueueView`): Multi-tenant KPI strip, status/search filtering (`GET /api/v1/disputes?cursor=&limit=&state=&q=` with server-side cursor pagination and 150ms search debounce), scrollable case table with offset-triggered progressive loading and true server total count, and a sticky selected-case action footer (`Open Evidence IDP`, `Open Event Outbox & DLQ`, `Open AI Triage`).
   - **File Dispute** (`FileDisputeView`): Sample preset selector (`Load Sample Preset`) and validated chargeback intake form.
   - **Evidence IDP Lab** (`EvidenceIdpView`): Sample document selector, client/server Luhn PAN & PII masking (`****-****-****-1111`), and collapsible redacted text inspection.
   - **Events & DLQ** (`EventBackboneView`): Tabbed **Live Timeline** (SSE stream), **Transactional Outbox**, and **Dead Letter Queue** with failure simulation presets and deterministic replay.
-  - **AI Triage & Copilot** (`PolicyRagAndAiView` + `CaseCopilotPanel`): Tabbed **Triage & Draft Review** (LangGraph4j execution, editable representment draft diffing, human approval/liability acceptance, collapsible citations & 6-node execution trace) and **Case Copilot** (SSE streaming Q&A).
+  - **AI Triage & Copilot** (`PolicyRagAndAiView` + `CaseCopilotPanel`): Tabbed **Triage & Draft Review** (LangGraph4j execution, editable representment draft diffing, persistent human review audits via `POST /api/v1/agent/recommendations/{id}/review` hydrated across reloads, collapsible citations & 6-node execution trace) and **Case Copilot** (SSE streaming Q&A).
 - **Platform**:
   - **Policy Rulebook** (`PolicyRulebookView`): Hybrid pgvector + BM25 RRF search and toggleable tenant playbook ingestion drawer.
   - **Quality & Resilience Lab** (`QualityAndResilienceView`): Tabbed **Golden AI Eval Gate** (`POST /api/v1/agent/evals/run`) and **Duplicate-Storm Lab** (`POST /api/v1/simulator/duplicate-storm`).

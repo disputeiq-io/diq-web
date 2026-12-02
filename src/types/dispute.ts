@@ -168,12 +168,14 @@ export interface AgentTriageResult {
   readonly citations: readonly AgentCitation[];
   readonly stepTraces: readonly AgentStepTrace[];
   readonly createdAt: string;
+  readonly analystReview?: AnalystFeedbackRecord | null;
 }
 
 export type AnalystFeedbackAction =
   'ACCEPTED_AS_IS' | 'EDITED_BY_ANALYST' | 'REJECTED_LIABILITY_ACCEPTED';
 
 export interface AnalystFeedbackRecord {
+  readonly reviewId?: string;
   readonly caseId: string;
   readonly recommendationId: string;
   readonly action: AnalystFeedbackAction;
@@ -182,6 +184,7 @@ export interface AnalystFeedbackRecord {
   readonly finalDraft: string;
   readonly wasEdited: boolean;
   readonly charDelta: number;
+  readonly reviewerId?: string;
   readonly submittedAt: string;
 }
 

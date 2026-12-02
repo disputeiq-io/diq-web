@@ -42,7 +42,10 @@ export interface TriageQueueViewProps {
   readonly evidenceCount: number;
   readonly outboxCount: number;
   readonly pageSize?: number;
+  readonly totalServerCount?: number | null;
+  readonly tenantTotalCount?: number | null;
   readonly hasMoreServerRows?: boolean;
+  readonly isLoadingMore?: boolean;
   readonly onLoadMore?: () => void;
   readonly onSearchChange: (value: string) => void;
   readonly onStateFilterChange: (value: 'ALL' | DisputeState) => void;
@@ -71,7 +74,10 @@ export function TriageQueueView({
   evidenceCount,
   outboxCount,
   pageSize = 20,
+  totalServerCount = null,
+  tenantTotalCount = null,
   hasMoreServerRows = false,
+  isLoadingMore = false,
   onLoadMore,
   onSearchChange,
   onStateFilterChange,
@@ -80,34 +86,60 @@ export function TriageQueueView({
 }: TriageQueueViewProps) {
   const [visibleCount, setVisibleCount] = useState(pageSize);
   const scrollBoxRef = useRef<HTMLDivElement | null>(null);
+  const lastRequestedMoreAtCountRef = useRef<number | null>(null);
 
   useEffect(() => {
     setVisibleCount(pageSize);
+    lastRequestedMoreAtCountRef.current = null;
   }, [tenantName, stateFilter, searchTerm, pageSize]);
 
   const visibleDisputes = filteredDisputes.slice(0, visibleCount);
+  const maxVisibleCount = hasMoreServerRows
+    ? filteredDisputes.length + pageSize
+    : filteredDisputes.length;
   const hasMore = visibleCount < filteredDisputes.length || hasMoreServerRows;
+  const effectiveTotalCount = totalServerCount ?? filteredDisputes.length;
+  const effectiveHeaderTotal = tenantTotalCount ?? totalServerCount ?? tenantDisputes.length;
 
   useEffect(() => {
     const el = scrollBoxRef.current;
-    if (!el || el.clientHeight <= 0 || !hasMore) {
+    if (!el || el.clientHeight <= 0 || !hasMore || isLoadingMore) {
       return;
     }
     if (el.scrollHeight <= el.clientHeight + 24) {
-      if (visibleCount < filteredDisputes.length) {
-        setVisibleCount((prev) => Math.min(prev + pageSize, filteredDisputes.length));
-      } else if (hasMoreServerRows && onLoadMore) {
+      if (visibleCount < maxVisibleCount) {
+        setVisibleCount((prev) => Math.min(prev + pageSize, maxVisibleCount));
+      }
+      if (
+        visibleCount >= filteredDisputes.length &&
+        hasMoreServerRows &&
+        onLoadMore &&
+        lastRequestedMoreAtCountRef.current !== filteredDisputes.length
+      ) {
+        lastRequestedMoreAtCountRef.current = filteredDisputes.length;
         onLoadMore();
       }
     }
-  }, [visibleCount, filteredDisputes.length, pageSize, hasMore, hasMoreServerRows, onLoadMore]);
+  }, [
+    visibleCount,
+    maxVisibleCount,
+    filteredDisputes.length,
+    pageSize,
+    hasMore,
+    hasMoreServerRows,
+    isLoadingMore,
+    onLoadMore,
+  ]);
 
   function loadNextBatch() {
-    if (visibleCount < filteredDisputes.length) {
-      setVisibleCount((prev) => Math.min(prev + pageSize, filteredDisputes.length));
+    if (isLoadingMore) {
       return;
     }
-    if (hasMoreServerRows && onLoadMore) {
+    const nextVisible = visibleCount + pageSize;
+    if (visibleCount < maxVisibleCount) {
+      setVisibleCount((prev) => Math.min(prev + pageSize, maxVisibleCount));
+    }
+    if (nextVisible >= filteredDisputes.length && hasMoreServerRows && onLoadMore) {
       onLoadMore();
     }
   }
@@ -145,7 +177,7 @@ export function TriageQueueView({
       >
         <div>
           <h2 id="queue-heading" style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}>
-            Triage Queue — {tenantName} ({filteredDisputes.length} / {tenantDisputes.length})
+            Triage Queue — {tenantName} ({filteredDisputes.length} / {effectiveHeaderTotal})
           </h2>
           <p style={{ margin: '0.2rem 0 0', fontSize: '0.8125rem', color: 'var(--diq-muted)' }}>
             Select a case or click <strong>Review Case</strong> to open AI triage and draft review.
@@ -168,7 +200,7 @@ export function TriageQueueView({
           <div
             style={{ fontSize: '1.125rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
           >
-            {tenantDisputes.length}
+            {effectiveHeaderTotal}
           </div>
         </div>
         <div className="diq-card" style={{ padding: '0.65rem 0.85rem' }}>
@@ -357,9 +389,11 @@ export function TriageQueueView({
         </div>
         <div className="diq-table-footer">
           <span>
-            Showing {String(visibleDisputes.length)} of {String(filteredDisputes.length)} cases
+            Showing {String(visibleDisputes.length)} of {String(effectiveTotalCount)} cases
           </span>
-          {hasMore ? <span>Scroll down to load more</span> : null}
+          {hasMore ? (
+            <span>{isLoadingMore ? 'Loading more cases...' : 'Scroll down to load more'}</span>
+          ) : null}
         </div>
       </div>
 
