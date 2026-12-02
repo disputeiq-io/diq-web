@@ -341,7 +341,8 @@ export function PolicyRagAndAiView({
                         </div>
                       )}
 
-                      {analystFeedback ? (
+                      {analystFeedback?.recommendationId ===
+                      activeRecommendation.recommendationId ? (
                         <div
                           style={{
                             border: '1px solid var(--diq-border)',

@@ -18,6 +18,7 @@ export interface SidebarNavProps {
   readonly evidenceCount: number;
   readonly dlqCount: number;
   readonly knowledgeCount: number;
+  readonly totalDisputesCount?: number | null;
   readonly onSelectSection: (section: WorkspaceSection) => void;
   readonly onSelectTenant: (tenantId: string) => void;
   readonly onSelectCase: (caseId: string) => void;
@@ -43,6 +44,7 @@ export function SidebarNav({
   evidenceCount,
   dlqCount,
   knowledgeCount,
+  totalDisputesCount = null,
   onSelectSection,
   onSelectTenant,
   onSelectCase,
@@ -52,7 +54,7 @@ export function SidebarNav({
       id: 'queue',
       label: 'Triage Queue',
       subtitle: 'Filter & select cases',
-      badge: String(tenantDisputes.length),
+      badge: String(totalDisputesCount ?? tenantDisputes.length),
     },
     {
       id: 'file-dispute',

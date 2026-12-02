@@ -43,6 +43,7 @@ export interface TriageQueueViewProps {
   readonly outboxCount: number;
   readonly pageSize?: number;
   readonly totalServerCount?: number | null;
+  readonly tenantTotalCount?: number | null;
   readonly hasMoreServerRows?: boolean;
   readonly isLoadingMore?: boolean;
   readonly onLoadMore?: () => void;
@@ -74,6 +75,7 @@ export function TriageQueueView({
   outboxCount,
   pageSize = 20,
   totalServerCount = null,
+  tenantTotalCount = null,
   hasMoreServerRows = false,
   isLoadingMore = false,
   onLoadMore,
@@ -92,7 +94,7 @@ export function TriageQueueView({
   const visibleDisputes = filteredDisputes.slice(0, visibleCount);
   const hasMore = visibleCount < filteredDisputes.length || hasMoreServerRows;
   const effectiveTotalCount = totalServerCount ?? filteredDisputes.length;
-  const effectiveHeaderTotal = totalServerCount ?? tenantDisputes.length;
+  const effectiveHeaderTotal = tenantTotalCount ?? totalServerCount ?? tenantDisputes.length;
 
   useEffect(() => {
     const el = scrollBoxRef.current;

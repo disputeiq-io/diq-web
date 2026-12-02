@@ -670,4 +670,94 @@ describe('App multi-view sidebar workspace', () => {
     expect(isServerUuid('d1000001-0000-4000-8000-000000000001')).toBe(true);
     expect(isServerUuid('rec-local-123')).toBe(false);
   });
+
+  it('separates unfiltered tenant total from filtered server total in TriageQueueView and scopes audit banner by recommendationId', () => {
+    const filteredSlice: DisputeCase[] = [
+      {
+        id: 'case-filt-1',
+        tenantId: '11111111-1111-1111-1111-111111111111',
+        externalReference: 'FILT-001',
+        cardNetwork: 'CARDNET_SYNTH',
+        reasonCode: '10.4-CARD-ABSENT-FRAUD',
+        amountCents: 15000,
+        currency: 'USD',
+        merchantName: 'Filtered Merchant',
+        cardholderClaim: 'Claim text.',
+        state: 'FILED',
+        responseDeadline: '2026-12-30T00:00:00.000Z',
+        createdAt: '2026-11-29T00:00:00.000Z',
+      },
+    ];
+
+    render(
+      <TriageQueueView
+        tenantName="Issuer Alpha"
+        tenantDisputes={filteredSlice}
+        filteredDisputes={filteredSlice}
+        selectedDispute={filteredSlice[0]}
+        stateFilter="FILED"
+        searchTerm=""
+        evidenceCount={0}
+        outboxCount={0}
+        totalServerCount={5}
+        tenantTotalCount={42}
+        hasMoreServerRows={false}
+        onLoadMore={vi.fn()}
+        onSearchChange={vi.fn()}
+        onStateFilterChange={vi.fn()}
+        onSelectCase={vi.fn()}
+        onNavigateSection={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByRole('heading', { name: /Triage Queue — Issuer Alpha \(1 \/ 42\)/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Showing 1 of 5 cases')).toBeInTheDocument();
+
+    const staleRecommendation: AgentTriageResult = {
+      recommendationId: 'rec-new-999',
+      tenantId: '11111111-1111-1111-1111-111111111111',
+      caseId: 'case-filt-1',
+      reasonCode: '10.4-CARD-ABSENT-FRAUD',
+      decision: 'RECOMMEND_REPRESENTMENT',
+      confidenceScore: 0.94,
+      groundednessScore: 1,
+      citationPrecision: 1,
+      promptVersion: 'triage-v1',
+      evidenceGaps: [],
+      representmentDraft: 'Fresh draft.',
+      citations: [],
+      stepTraces: [],
+      createdAt: '2026-12-02T00:00:00.000Z',
+    };
+
+    render(
+      <PolicyRagAndAiView
+        selectedDispute={filteredSlice[0]}
+        activeRecommendation={staleRecommendation}
+        isAdvancingCase={false}
+        analystFeedback={{
+          caseId: 'case-filt-1',
+          recommendationId: 'rec-old-111',
+          action: 'EDITED_BY_ANALYST',
+          targetState: 'RESPONDED',
+          originalDraft: 'Old draft',
+          finalDraft: 'Old edited draft',
+          wasEdited: true,
+          charDelta: 7,
+          reviewerId: 'alice@alpha.example',
+          submittedAt: '2026-12-01T12:00:00.000Z',
+        }}
+        copilotMessages={[]}
+        isCopilotStreaming={false}
+        onRunAgentTriage={vi.fn()}
+        onAdvanceToAwaitingReview={vi.fn()}
+        onSubmitHumanDecision={vi.fn()}
+        onSendCopilotQuestion={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText(/Analyst Decision & Feedback Audit/i)).not.toBeInTheDocument();
+  });
 });

@@ -435,6 +435,9 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
   const [disputesNextCursor, setDisputesNextCursor] = useState<string | null>(null);
   const [hasMoreServerDisputes, setHasMoreServerDisputes] = useState(false);
   const [totalServerDisputes, setTotalServerDisputes] = useState<number | null>(null);
+  const [unfilteredTenantTotalDisputes, setUnfilteredTenantTotalDisputes] = useState<number | null>(
+    null,
+  );
   const [isLoadingMoreDisputes, setIsLoadingMoreDisputes] = useState(false);
   const isLoadingMoreDisputesRef = useRef(false);
   const fetchGenerationRef = useRef(0);
@@ -514,10 +517,11 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     const generation = fetchGenerationRef.current;
     isLoadingMoreDisputesRef.current = false;
     setIsLoadingMoreDisputes(false);
+    setDisputesNextCursor(null);
+    setHasMoreServerDisputes(false);
     if (tenantChanged) {
-      setDisputesNextCursor(null);
-      setHasMoreServerDisputes(false);
       setTotalServerDisputes(null);
+      setUnfilteredTenantTotalDisputes(null);
     }
 
     let cancelled = false;
@@ -545,12 +549,16 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
           if (items !== undefined) {
             setBackendMode('gateway-live');
             const nextCursor = data.nextCursor ?? null;
+            const isUnfiltered = stateFilter === 'ALL' && searchTerm.trim().length === 0;
             setDisputesNextCursor(nextCursor);
             setHasMoreServerDisputes(Boolean(data.hasMore) && nextCursor !== null);
-            setTotalServerDisputes(typeof data.totalCount === 'number' ? data.totalCount : null);
+            const resolvedTotal = typeof data.totalCount === 'number' ? data.totalCount : null;
+            setTotalServerDisputes(resolvedTotal);
+            if (isUnfiltered) {
+              setUnfilteredTenantTotalDisputes(resolvedTotal);
+            }
 
             const activeSelectedId = selectedCaseIdRef.current;
-            const isUnfiltered = stateFilter === 'ALL' && searchTerm.trim().length === 0;
             let mergedItems: readonly DisputeCase[] = items;
 
             if (
@@ -974,7 +982,8 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     handleNavigateSection('queue');
 
     if (import.meta.env.MODE !== 'test') {
-      const token = DEV_TOKEN_BY_TENANT[activeSession.tenantId];
+      const submittedTenantId = activeSession.tenantId;
+      const token = DEV_TOKEN_BY_TENANT[submittedTenantId];
       if (token) {
         void fetch('/api/v1/disputes', {
           method: 'POST',
@@ -996,9 +1005,23 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
               next.add(persisted.id);
               return next;
             });
-            setSelectedCaseId(persisted.id);
             setDisputes((prev) => prev.map((d) => (d.id === optimisticId ? persisted : d)));
-            setTotalServerDisputes((prev) => (prev !== null ? prev + 1 : null));
+            if (activeTenantIdRef.current === submittedTenantId) {
+              setSelectedCaseId(persisted.id);
+              setUnfilteredTenantTotalDisputes((prev) => (prev !== null ? prev + 1 : null));
+              const activeQuery = prevQueryContextRef.current;
+              const qLower = activeQuery.searchTerm.trim().toLowerCase();
+              const matchesFilter =
+                (activeQuery.stateFilter === 'ALL' ||
+                  persisted.state === activeQuery.stateFilter) &&
+                (qLower.length === 0 ||
+                  persisted.externalReference.toLowerCase().includes(qLower) ||
+                  persisted.merchantName.toLowerCase().includes(qLower) ||
+                  persisted.reasonCode.toLowerCase().includes(qLower));
+              if (matchesFilter) {
+                setTotalServerDisputes((prev) => (prev !== null ? prev + 1 : null));
+              }
+            }
           })
           .catch(() => {
             // Keep optimistic entry offline.
@@ -1544,9 +1567,15 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
     finalDraft: string,
   ) {
     const trimmedOrig = originalDraft.trim();
-    const trimmedFinal = finalDraft.trim();
-    const wasEdited = trimmedFinal !== trimmedOrig;
-    const charDelta = trimmedFinal.length - trimmedOrig.length;
+    const rawTrimmedFinal = finalDraft.trim();
+    const effectiveFinalDraft =
+      rawTrimmedFinal.length > 0
+        ? rawTrimmedFinal
+        : targetState === 'ACCEPTED_LIABILITY'
+          ? trimmedOrig || 'Accepted liability after analyst review.'
+          : rawTrimmedFinal;
+    const wasEdited = effectiveFinalDraft !== trimmedOrig;
+    const charDelta = effectiveFinalDraft.length - trimmedOrig.length;
     const action: AnalystFeedbackAction =
       targetState === 'ACCEPTED_LIABILITY'
         ? 'REJECTED_LIABILITY_ACCEPTED'
@@ -1561,7 +1590,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       action,
       targetState,
       originalDraft: trimmedOrig,
-      finalDraft: trimmedFinal,
+      finalDraft: effectiveFinalDraft,
       wasEdited,
       charDelta,
       reviewerId: activeSession.analystEmail,
@@ -1603,7 +1632,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
               },
               body: JSON.stringify({
                 targetState,
-                finalDraft: trimmedFinal,
+                finalDraft: effectiveFinalDraft,
                 reviewerId: activeSession.analystEmail,
               }),
             },
@@ -1929,6 +1958,8 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
       setStormReport(localReport);
       return;
     }
+    const stormTenantId = activeSession.tenantId;
+    const stormGeneration = fetchGenerationRef.current;
     setIsRunningStorm(true);
     void fetch('/api/v1/simulator/duplicate-storm', {
       method: 'POST',
@@ -1954,11 +1985,16 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
           stateFilter,
           searchTerm,
         });
+        const isUnfiltered = stateFilter === 'ALL' && searchTerm.trim().length === 0;
         void fetch(`/api/v1/disputes?${refreshParams}`, {
           headers: { Authorization: `Bearer ${token}` },
         })
           .then(async (listRes) => {
-            if (!listRes.ok) {
+            if (
+              !listRes.ok ||
+              activeTenantIdRef.current !== stormTenantId ||
+              fetchGenerationRef.current !== stormGeneration
+            ) {
               return;
             }
             const data = (await listRes.json()) as DisputeListPayload;
@@ -1967,7 +2003,11 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
               const nextCursor = data.nextCursor ?? null;
               setDisputesNextCursor(nextCursor);
               setHasMoreServerDisputes(Boolean(data.hasMore) && nextCursor !== null);
-              setTotalServerDisputes(typeof data.totalCount === 'number' ? data.totalCount : null);
+              const resolvedTotal = typeof data.totalCount === 'number' ? data.totalCount : null;
+              setTotalServerDisputes(resolvedTotal);
+              if (isUnfiltered) {
+                setUnfilteredTenantTotalDisputes(resolvedTotal);
+              }
               setPersistedCaseIds((prev) => {
                 const next = new Set(prev);
                 for (const item of items) {
@@ -1977,7 +2017,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
               });
               setDisputes((prev) => [
                 ...items,
-                ...prev.filter((d) => d.tenantId !== activeSession.tenantId),
+                ...prev.filter((d) => d.tenantId !== stormTenantId),
               ]);
             }
           })
@@ -2089,6 +2129,7 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
         evidenceCount={caseEvidenceDocs.length}
         dlqCount={tenantDlqItems.length}
         knowledgeCount={knowledgeChunks.length}
+        totalDisputesCount={unfilteredTenantTotalDisputes}
         onSelectSection={handleNavigateSection}
         onSelectTenant={handleSelectTenant}
         onSelectCase={handleSelectCase}
@@ -2194,7 +2235,9 @@ export function App({ serviceName = 'DisputeIQ' }: AppProps) {
               searchTerm={searchTerm}
               evidenceCount={caseEvidenceDocs.length}
               outboxCount={caseOutboxEvents.length}
+              pageSize={25}
               totalServerCount={totalServerDisputes}
+              tenantTotalCount={unfilteredTenantTotalDisputes}
               hasMoreServerRows={hasMoreServerDisputes}
               isLoadingMore={isLoadingMoreDisputes}
               onLoadMore={handleLoadMoreDisputes}
