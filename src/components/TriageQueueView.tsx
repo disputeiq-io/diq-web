@@ -1,6 +1,7 @@
 import { type UIEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DisputeCase, DisputeState, WorkspaceSection } from '../types/dispute';
+import { buildAuditCsv, buildAuditJson, triggerBrowserDownload } from '../utils/auditExport';
 import { computeSlaStatus } from '../utils/slaStatus';
 import { type QueueSortMode, sortDisputes } from '../utils/sortDisputes';
 
@@ -36,6 +37,7 @@ const QUEUE_FILTER_OPTIONS: readonly ('ALL' | DisputeState)[] = [
 
 export interface TriageQueueViewProps {
   readonly tenantName: string;
+  readonly tenantId?: string;
   readonly tenantDisputes: readonly DisputeCase[];
   readonly filteredDisputes: readonly DisputeCase[];
   readonly selectedDispute: DisputeCase | undefined;
@@ -48,6 +50,7 @@ export interface TriageQueueViewProps {
   readonly tenantTotalCount?: number | null;
   readonly hasMoreServerRows?: boolean;
   readonly isLoadingMore?: boolean;
+  readonly isBulkTransitioning?: boolean;
   readonly sortMode?: QueueSortMode;
   readonly onSortModeChange?: (mode: QueueSortMode) => void;
   readonly onLoadMore?: () => void;
@@ -55,6 +58,8 @@ export interface TriageQueueViewProps {
   readonly onStateFilterChange: (value: 'ALL' | DisputeState) => void;
   readonly onSelectCase: (caseId: string) => void;
   readonly onNavigateSection: (section: WorkspaceSection) => void;
+  readonly onBulkAdvanceToAwaitingReview?: (caseIds: readonly string[]) => void;
+  readonly onAuditExport?: (format: 'csv' | 'json', cases: readonly DisputeCase[]) => void;
 }
 
 function formatCurrency(amountCents: number, currency: string): string {
@@ -70,6 +75,7 @@ function formatDate(isoTimestamp: string): string {
 
 export function TriageQueueView({
   tenantName,
+  tenantId = '',
   tenantDisputes,
   filteredDisputes,
   selectedDispute,
@@ -82,6 +88,7 @@ export function TriageQueueView({
   tenantTotalCount = null,
   hasMoreServerRows = false,
   isLoadingMore = false,
+  isBulkTransitioning = false,
   sortMode,
   onSortModeChange,
   onLoadMore,
@@ -89,10 +96,14 @@ export function TriageQueueView({
   onStateFilterChange,
   onSelectCase,
   onNavigateSection,
+  onBulkAdvanceToAwaitingReview,
+  onAuditExport,
 }: TriageQueueViewProps) {
   const [visibleCount, setVisibleCount] = useState(pageSize);
   const [localSortMode, setLocalSortMode] = useState<QueueSortMode>('none');
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const scrollBoxRef = useRef<HTMLDivElement | null>(null);
+  const selectAllRef = useRef<HTMLInputElement | null>(null);
   const lastRequestedMoreAtCountRef = useRef<number | null>(null);
 
   const effectiveSortMode = sortMode ?? localSortMode;
@@ -106,6 +117,7 @@ export function TriageQueueView({
 
   useEffect(() => {
     setVisibleCount(pageSize);
+    setSelectedIds(new Set());
     lastRequestedMoreAtCountRef.current = null;
   }, [tenantName, stateFilter, searchTerm, pageSize]);
 
@@ -121,6 +133,79 @@ export function TriageQueueView({
   const hasMore = visibleCount < filteredDisputes.length || hasMoreServerRows;
   const effectiveTotalCount = totalServerCount ?? filteredDisputes.length;
   const effectiveHeaderTotal = tenantTotalCount ?? totalServerCount ?? tenantDisputes.length;
+
+  const selectedVisibleDisputes = useMemo(
+    () => visibleDisputes.filter((item) => selectedIds.has(item.id)),
+    [visibleDisputes, selectedIds],
+  );
+  const selectedVisibleIds = useMemo(
+    () => selectedVisibleDisputes.map((item) => item.id),
+    [selectedVisibleDisputes],
+  );
+  const allVisibleSelected =
+    visibleDisputes.length > 0 && selectedVisibleDisputes.length === visibleDisputes.length;
+  const someVisibleSelected = selectedVisibleDisputes.length > 0 && !allVisibleSelected;
+
+  useEffect(() => {
+    if (selectAllRef.current !== null) {
+      selectAllRef.current.indeterminate = someVisibleSelected;
+    }
+  }, [someVisibleSelected]);
+
+  function toggleRowSelection(caseId: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(caseId)) {
+        next.delete(caseId);
+      } else {
+        next.add(caseId);
+      }
+      return next;
+    });
+  }
+
+  function toggleSelectAllVisible() {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        for (const row of visibleDisputes) {
+          next.delete(row.id);
+        }
+      } else {
+        for (const row of visibleDisputes) {
+          next.add(row.id);
+        }
+      }
+      return next;
+    });
+  }
+
+  function handleExport(format: 'csv' | 'json') {
+    const exportRows =
+      selectedVisibleDisputes.length > 0 ? selectedVisibleDisputes : sortedDisputes;
+    if (onAuditExport !== undefined) {
+      onAuditExport(format, exportRows);
+      return;
+    }
+    const slug = tenantName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    if (format === 'csv') {
+      triggerBrowserDownload(
+        `${slug}-disputes-audit.csv`,
+        buildAuditCsv(exportRows),
+        'text/csv;charset=utf-8',
+      );
+    } else {
+      triggerBrowserDownload(
+        `${slug}-disputes-audit.json`,
+        buildAuditJson(
+          exportRows,
+          (tenantId.length > 0 ? tenantId : exportRows[0]?.tenantId) ?? 'unknown',
+          tenantName,
+        ),
+        'application/json;charset=utf-8',
+      );
+    }
+  }
 
   function toggleAmountSort() {
     updateSortMode(
@@ -331,11 +416,98 @@ export function TriageQueueView({
         </div>
       </div>
 
+      <div
+        role="toolbar"
+        aria-label="Bulk Triage and Audit Export"
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '0.5rem',
+          padding: '0.5rem 0.75rem',
+          border: '1px solid var(--diq-border)',
+          borderRadius: 8,
+          backgroundColor: 'var(--diq-surface)',
+          fontSize: '0.78125rem',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <span className="diq-pill" style={{ fontWeight: 600 }}>
+            {String(selectedVisibleIds.length)} selected
+          </span>
+          <button
+            type="button"
+            className="diq-btn-primary"
+            disabled={selectedVisibleIds.length === 0 || isBulkTransitioning}
+            onClick={() => {
+              onBulkAdvanceToAwaitingReview?.(selectedVisibleIds);
+              setSelectedIds(new Set());
+            }}
+            style={{
+              padding: '0.3rem 0.65rem',
+              fontSize: '0.75rem',
+              cursor:
+                selectedVisibleIds.length === 0 || isBulkTransitioning ? 'not-allowed' : 'pointer',
+              opacity: selectedVisibleIds.length === 0 || isBulkTransitioning ? 0.6 : 1,
+            }}
+          >
+            {isBulkTransitioning ? 'Advancing Selected...' : 'Advance Selected to Awaiting Review'}
+          </button>
+          {selectedVisibleIds.length > 0 ? (
+            <button
+              type="button"
+              className="diq-btn"
+              style={{ padding: '0.28rem 0.55rem', fontSize: '0.75rem' }}
+              onClick={() => {
+                setSelectedIds(new Set());
+              }}
+            >
+              Clear Selection
+            </button>
+          ) : null}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="diq-btn"
+            disabled={sortedDisputes.length === 0}
+            onClick={() => {
+              handleExport('csv');
+            }}
+            style={{ padding: '0.3rem 0.65rem', fontSize: '0.75rem' }}
+          >
+            Export CSV
+          </button>
+          <button
+            type="button"
+            className="diq-btn"
+            disabled={sortedDisputes.length === 0}
+            onClick={() => {
+              handleExport('json');
+            }}
+            style={{ padding: '0.3rem 0.65rem', fontSize: '0.75rem' }}
+          >
+            Export JSON
+          </button>
+        </div>
+      </div>
+
       <div className="diq-card diq-table-card">
         <div ref={scrollBoxRef} className="diq-table-scroll" onScroll={handleTableScroll}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84375rem' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--diq-border)', textAlign: 'left' }}>
+                <th scope="col" style={{ padding: '0.6rem 0.5rem', width: '2.25rem' }}>
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    aria-label="Select all visible disputes"
+                    checked={allVisibleSelected}
+                    disabled={visibleDisputes.length === 0}
+                    onChange={toggleSelectAllVisible}
+                  />
+                </th>
                 <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
                   Reference
                 </th>
@@ -391,6 +563,7 @@ export function TriageQueueView({
                 const meta = STATUS_META[item.state];
                 const sla = computeSlaStatus(item.responseDeadline, item.state);
                 const isSelected = selectedDispute?.id === item.id;
+                const isChecked = selectedIds.has(item.id);
                 return (
                   <tr
                     key={item.id}
@@ -399,6 +572,16 @@ export function TriageQueueView({
                       backgroundColor: isSelected ? 'rgba(37, 99, 235, 0.08)' : 'transparent',
                     }}
                   >
+                    <td style={{ padding: '0.6rem 0.5rem' }}>
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${item.externalReference}`}
+                        checked={isChecked}
+                        onChange={() => {
+                          toggleRowSelection(item.id);
+                        }}
+                      />
+                    </td>
                     <td style={{ padding: '0.6rem 0.75rem', fontFamily: 'monospace' }}>
                       <button
                         type="button"
@@ -475,7 +658,7 @@ export function TriageQueueView({
               {visibleDisputes.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={8}
                     style={{ padding: '1rem', textAlign: 'center', color: 'var(--diq-muted)' }}
                   >
                     No disputes match the active filter.

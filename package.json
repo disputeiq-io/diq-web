@@ -1,7 +1,7 @@
 {
   "name": "@disputeiq/web",
   "version": "0.1.0",
-  "description": "Responsive React 19 + TypeScript analyst console for DisputeIQ chargeback triage, Policy RAG, and AI Copilot",
+  "description": "Responsive React 19 + TypeScript analyst console for DisputeIQ chargeback triage, Analytics & Recovery, Representment Packets, HITL Feedback, and Case Copilot",
   "private": true,
   "type": "module",
   "scripts": {

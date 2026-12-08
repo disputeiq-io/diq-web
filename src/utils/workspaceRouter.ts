@@ -23,6 +23,7 @@ const STATIC_ROUTE_MAP: ReadonlyMap<string, WorkspaceSection> = new Map([
   ['/ai-triage', 'ai-triage'],
   ['/policy-rulebook', 'policy-rulebook'],
   ['/quality-lab', 'evals-resilience'],
+  ['/analytics', 'analytics'],
 ]);
 
 const CASE_SUBPATH_TO_SECTION: ReadonlyMap<string, WorkspaceSection> = new Map([
@@ -45,6 +46,7 @@ const SECTION_DEFAULT_PATH: Readonly<Record<WorkspaceSection, string>> = {
   'ai-triage': '/ai-triage',
   'policy-rulebook': '/policy-rulebook',
   'evals-resilience': '/quality-lab',
+  analytics: '/analytics',
 };
 
 const SECTION_TITLES: Readonly<Record<WorkspaceSection, string>> = {
@@ -55,6 +57,7 @@ const SECTION_TITLES: Readonly<Record<WorkspaceSection, string>> = {
   'ai-triage': 'AI Triage & Copilot',
   'policy-rulebook': 'Policy Rulebook',
   'evals-resilience': 'Quality & Resilience Lab',
+  analytics: 'Analytics & Recovery',
 };
 
 function normalizePathname(pathname: string): string {
