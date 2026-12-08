@@ -1,4 +1,4 @@
-import { type SyntheticEvent, useState } from 'react';
+import { type KeyboardEvent, type SyntheticEvent, useState } from 'react';
 
 import { DISPUTE_FILING_PRESETS } from '../data/seedDisputes';
 import type { CreateDisputeRequest } from '../types/dispute';
@@ -38,8 +38,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
     setFormError(null);
   }
 
-  function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function submitDisputeForm() {
     const trimmedRef = externalReference.trim();
     const trimmedMerchant = merchantName.trim();
     const trimmedClaim = cardholderClaim.trim();
@@ -71,6 +70,18 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
     setMerchantName('');
     setCardholderClaim('');
     setFormError(null);
+  }
+
+  function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {
+    event.preventDefault();
+    submitDisputeForm();
+  }
+
+  function handleControlKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      event.preventDefault();
+      submitDisputeForm();
+    }
   }
 
   return (
@@ -134,6 +145,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
               type="text"
               className="diq-input"
               value={externalReference}
+              onKeyDown={handleControlKeyDown}
               onChange={(e) => {
                 setExternalReference(e.target.value);
               }}
@@ -153,6 +165,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
               type="text"
               className="diq-input"
               value={cardNetwork}
+              onKeyDown={handleControlKeyDown}
               onChange={(e) => {
                 setCardNetwork(e.target.value);
               }}
@@ -172,6 +185,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
               id="reason-code"
               className="diq-select"
               value={reasonCode}
+              onKeyDown={handleControlKeyDown}
               onChange={(e) => {
                 setReasonCode(e.target.value);
               }}
@@ -197,6 +211,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
               min={1}
               className="diq-input"
               value={amountCentsInput}
+              onKeyDown={handleControlKeyDown}
               onChange={(e) => {
                 setAmountCentsInput(e.target.value);
               }}
@@ -216,6 +231,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
             type="text"
             className="diq-input"
             value={merchantName}
+            onKeyDown={handleControlKeyDown}
             onChange={(e) => {
               setMerchantName(e.target.value);
             }}
@@ -235,6 +251,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
             rows={3}
             className="diq-input"
             value={cardholderClaim}
+            onKeyDown={handleControlKeyDown}
             onChange={(e) => {
               setCardholderClaim(e.target.value);
             }}
@@ -248,9 +265,22 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
           </p>
         ) : null}
 
-        <button type="submit" className="diq-btn-primary">
-          Submit Dispute
-        </button>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+          }}
+        >
+          <button type="submit" className="diq-btn-primary">
+            Submit Dispute
+          </button>
+          <span style={{ fontSize: '0.75rem', color: 'var(--diq-muted)' }}>
+            Tip: Press <kbd>Ctrl+Enter</kbd> / <kbd>Cmd+Enter</kbd> to submit
+          </span>
+        </div>
       </form>
     </section>
   );

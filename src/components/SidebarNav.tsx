@@ -111,6 +111,12 @@ export function SidebarNav({
 
   const platformNavItems: readonly NavItemConfig[] = [
     {
+      id: 'analytics',
+      label: 'Analytics & Recovery',
+      subtitle: 'KPIs, SLA & token budget',
+      badge: 'KPI',
+    },
+    {
       id: 'policy-rulebook',
       label: 'Policy Rulebook',
       subtitle: 'Hybrid RAG & playbooks',

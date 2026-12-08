@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type KeyboardEvent, useEffect, useState } from 'react';
 
 import type {
   AgentTriageResult,
@@ -7,7 +7,12 @@ import type {
   DisputeCase,
   EvidenceDocument,
 } from '../types/dispute';
+import { triggerBrowserDownload } from '../utils/auditExport';
 import { isPostReviewState, isPreReviewState } from '../utils/disputeStateMachine';
+import {
+  buildRepresentmentPdfBytes,
+  buildVrolRepresentmentJson,
+} from '../utils/representmentPacket';
 import { CaseCopilotPanel } from './CaseCopilotPanel';
 import { EvidenceChecklistCard } from './EvidenceChecklistCard';
 
@@ -29,6 +34,11 @@ export interface PolicyRagAndAiViewProps {
     finalDraft: string,
   ) => void;
   readonly onSendCopilotQuestion: (dispute: DisputeCase, question: string) => void;
+  readonly onPromoteReviewToRulebook?: (
+    dispute: DisputeCase,
+    recommendation: AgentTriageResult,
+    reviewParagraph: string,
+  ) => void;
 }
 
 type AiTriageTab = 'triage' | 'copilot';
@@ -45,8 +55,12 @@ export function PolicyRagAndAiView({
   onAdvanceToAwaitingReview,
   onSubmitHumanDecision,
   onSendCopilotQuestion,
+  onPromoteReviewToRulebook,
 }: PolicyRagAndAiViewProps) {
   const [activeTab, setActiveTab] = useState<AiTriageTab>('triage');
+  const [promotedRecommendationIds, setPromotedRecommendationIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const recId = activeRecommendation?.recommendationId;
   const recDraft = activeRecommendation?.representmentDraft;
   const feedbackRecId = analystFeedback?.recommendationId;
@@ -70,6 +84,63 @@ export function PolicyRagAndAiView({
   const isPostReview = selectedDispute !== undefined && isPostReviewState(selectedDispute.state);
   const canSubmitReview = selectedDispute?.state === 'AWAITING_REVIEW';
   const charDelta = editedDraft.trim().length - originalDraft.trim().length;
+
+  function handleDraftKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      event.key === 'Enter' &&
+      selectedDispute !== undefined &&
+      activeRecommendation !== undefined &&
+      canSubmitReview &&
+      !isPostReview &&
+      editedDraft.trim().length > 0
+    ) {
+      event.preventDefault();
+      onSubmitHumanDecision(
+        selectedDispute.id,
+        activeRecommendation.recommendationId,
+        'RESPONDED',
+        activeRecommendation.representmentDraft,
+        editedDraft,
+      );
+    }
+  }
+
+  function handleDownloadVrolJson() {
+    if (selectedDispute === undefined || activeRecommendation === undefined) {
+      return;
+    }
+    const packet = buildVrolRepresentmentJson({
+      dispute: selectedDispute,
+      recommendation: activeRecommendation,
+      draftText: editedDraft,
+      evidenceDocs,
+      analystFeedback,
+    });
+    triggerBrowserDownload(
+      `${selectedDispute.externalReference}-vrol-packet.json`,
+      JSON.stringify(packet, null, 2),
+      'application/json;charset=utf-8',
+    );
+  }
+
+  function handleDownloadPdfPacket() {
+    if (selectedDispute === undefined || activeRecommendation === undefined) {
+      return;
+    }
+    const pdfBytes = buildRepresentmentPdfBytes({
+      dispute: selectedDispute,
+      recommendation: activeRecommendation,
+      draftText: editedDraft,
+      evidenceDocs,
+      analystFeedback,
+    });
+    triggerBrowserDownload(
+      `${selectedDispute.externalReference}-representment-packet.pdf`,
+      pdfBytes,
+      'application/pdf',
+    );
+  }
 
   return (
     <section aria-labelledby="ai-triage-heading" style={{ display: 'grid', gap: '0.875rem' }}>
@@ -203,6 +274,7 @@ export function PolicyRagAndAiView({
                       className="diq-input"
                       value={editedDraft}
                       readOnly={isPostReview}
+                      onKeyDown={handleDraftKeyDown}
                       onChange={(e) => {
                         setEditedDraft(e.target.value);
                       }}
@@ -224,19 +296,47 @@ export function PolicyRagAndAiView({
                         AI Draft: {originalDraft.trim().length} chars · Final:{' '}
                         {editedDraft.trim().length} chars (
                         {charDelta >= 0 ? `+${String(charDelta)}` : String(charDelta)} delta)
+                        {!isPostReview ? (
+                          <>
+                            {' '}
+                            · Tip: <kbd>Ctrl+Enter</kbd> / <kbd>Cmd+Enter</kbd> to approve
+                          </>
+                        ) : null}
                       </span>
-                      {isDraftEdited && !isPostReview ? (
-                        <button
-                          type="button"
-                          className="diq-btn"
-                          style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem' }}
-                          onClick={() => {
-                            setEditedDraft(originalDraft);
-                          }}
-                        >
-                          Reset to AI Draft
-                        </button>
-                      ) : null}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                        {isDraftEdited && !isPostReview ? (
+                          <button
+                            type="button"
+                            className="diq-btn"
+                            style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem' }}
+                            onClick={() => {
+                              setEditedDraft(originalDraft);
+                            }}
+                          >
+                            Reset to AI Draft
+                          </button>
+                        ) : null}
+                        {selectedDispute !== undefined ? (
+                          <>
+                            <button
+                              type="button"
+                              className="diq-btn"
+                              style={{ padding: '0.2rem 0.55rem', fontSize: '0.75rem' }}
+                              onClick={handleDownloadVrolJson}
+                            >
+                              Download VROL JSON
+                            </button>
+                            <button
+                              type="button"
+                              className="diq-btn"
+                              style={{ padding: '0.2rem 0.55rem', fontSize: '0.75rem' }}
+                              onClick={handleDownloadPdfPacket}
+                            >
+                              Download PDF Packet
+                            </button>
+                          </>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
 
@@ -287,15 +387,49 @@ export function PolicyRagAndAiView({
                       {isPostReview ? (
                         <div
                           style={{
-                            border: '1px solid #15803d',
+                            border: '1px solid var(--diq-success)',
                             borderRadius: 6,
                             backgroundColor: 'rgba(21, 128, 61, 0.08)',
                             padding: '0.55rem 0.75rem',
                             fontSize: '0.8125rem',
                             fontWeight: 600,
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '0.5rem',
                           }}
                         >
-                          Human Review Complete — Case State: {selectedDispute.state}
+                          <span>Human Review Complete — Case State: {selectedDispute.state}</span>
+                          {analystFeedback?.recommendationId !==
+                            activeRecommendation.recommendationId &&
+                          onPromoteReviewToRulebook !== undefined &&
+                          editedDraft.trim().length > 0 ? (
+                            <button
+                              type="button"
+                              className="diq-btn"
+                              style={{ padding: '0.25rem 0.6rem', fontSize: '0.75rem' }}
+                              disabled={promotedRecommendationIds.has(
+                                activeRecommendation.recommendationId,
+                              )}
+                              onClick={() => {
+                                onPromoteReviewToRulebook(
+                                  selectedDispute,
+                                  activeRecommendation,
+                                  editedDraft,
+                                );
+                                setPromotedRecommendationIds((prev) => {
+                                  const next = new Set(prev);
+                                  next.add(activeRecommendation.recommendationId);
+                                  return next;
+                                });
+                              }}
+                            >
+                              {promotedRecommendationIds.has(activeRecommendation.recommendationId)
+                                ? 'Promoted to Rulebook'
+                                : 'Promote Review to Rulebook'}
+                            </button>
+                          ) : null}
                         </div>
                       ) : (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
@@ -360,19 +494,52 @@ export function PolicyRagAndAiView({
                             padding: '0.55rem 0.75rem',
                             backgroundColor: 'var(--diq-bg)',
                             fontSize: '0.78125rem',
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '0.5rem',
                           }}
                         >
-                          <strong>Analyst Decision &amp; Feedback Audit:</strong>{' '}
-                          <code>{analystFeedback.action}</code> →{' '}
-                          <code>{analystFeedback.targetState}</code> · Draft Edited:{' '}
-                          {analystFeedback.wasEdited ? 'Yes' : 'No'} (
-                          {analystFeedback.charDelta >= 0
-                            ? `+${String(analystFeedback.charDelta)}`
-                            : String(analystFeedback.charDelta)}{' '}
-                          chars)
-                          {analystFeedback.reviewerId
-                            ? ` · Reviewer: ${analystFeedback.reviewerId}`
-                            : null}
+                          <div>
+                            <strong>Analyst Decision &amp; Feedback Audit:</strong>{' '}
+                            <code>{analystFeedback.action}</code> →{' '}
+                            <code>{analystFeedback.targetState}</code> · Draft Edited:{' '}
+                            {analystFeedback.wasEdited ? 'Yes' : 'No'} (
+                            {analystFeedback.charDelta >= 0
+                              ? `+${String(analystFeedback.charDelta)}`
+                              : String(analystFeedback.charDelta)}{' '}
+                            chars)
+                            {analystFeedback.reviewerId
+                              ? ` · Reviewer: ${analystFeedback.reviewerId}`
+                              : null}
+                          </div>
+                          {onPromoteReviewToRulebook !== undefined ? (
+                            <button
+                              type="button"
+                              className="diq-btn"
+                              style={{ padding: '0.25rem 0.6rem', fontSize: '0.75rem' }}
+                              disabled={promotedRecommendationIds.has(
+                                activeRecommendation.recommendationId,
+                              )}
+                              onClick={() => {
+                                onPromoteReviewToRulebook(
+                                  selectedDispute,
+                                  activeRecommendation,
+                                  analystFeedback.finalDraft,
+                                );
+                                setPromotedRecommendationIds((prev) => {
+                                  const next = new Set(prev);
+                                  next.add(activeRecommendation.recommendationId);
+                                  return next;
+                                });
+                              }}
+                            >
+                              {promotedRecommendationIds.has(activeRecommendation.recommendationId)
+                                ? 'Promoted to Rulebook'
+                                : 'Promote Review to Rulebook'}
+                            </button>
+                          ) : null}
                         </div>
                       ) : null}
                     </div>

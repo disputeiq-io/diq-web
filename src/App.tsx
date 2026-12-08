@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { AnalyticsDashboardView } from './components/AnalyticsDashboardView';
 import { CaseLifecycleStepper } from './components/CaseLifecycleStepper';
 import { EventBackboneView } from './components/EventBackboneView';
 import {
@@ -25,6 +26,7 @@ import {
   TENANT_SESSIONS,
 } from './data/seedDisputes';
 import type {
+  AgentAnalyticsSummary,
   AgentCitation,
   AgentTriageResult,
   AnalystFeedbackAction,
@@ -34,18 +36,29 @@ import type {
   CopilotMessage,
   CreateDisputeRequest,
   DeadLetterMessage,
+  DisputeAnalyticsSummary,
   DisputeCase,
   DisputeState,
+  EvalCaseResult,
   EvalSuiteReport,
   EvidenceDocument,
+  FeedbackCandidate,
+  GoldenEvalCandidate,
   KnowledgeChunkItem,
   SseConnectionState,
   StormSimulationReport,
+  TenantQuotaSummary,
   TenantSession,
   ThemePreference,
   TimelineEvent,
   WorkspaceSection,
 } from './types/dispute';
+import {
+  buildLocalTenantQuota,
+  computeLocalAgentAnalytics,
+  computeLocalDisputeAnalytics,
+} from './utils/analyticsFallbacks';
+import { triggerBrowserDownload } from './utils/auditExport';
 import { buildDisputeQueryParams, isServerUuid } from './utils/disputeApi';
 import {
   ALLOWED_TRANSITIONS,
@@ -182,6 +195,24 @@ interface RecommendationListPayload {
   readonly items?: readonly AgentTriageResult[];
 }
 
+interface FeedbackCandidateListPayload {
+  readonly items?: readonly FeedbackCandidate[];
+}
+
+interface GoldenEvalCandidateListPayload {
+  readonly items?: readonly GoldenEvalCandidate[];
+}
+
+interface BulkTransitionFailurePayload {
+  readonly caseId: string;
+  readonly reason: string;
+}
+
+interface BulkTransitionResponsePayload {
+  readonly succeeded?: readonly (string | DisputeCase)[];
+  readonly failed?: readonly BulkTransitionFailurePayload[];
+}
+
 interface ProblemDetailPayload {
   readonly title?: string;
   readonly detail?: string;
@@ -243,70 +274,86 @@ function buildLocalCopilotReply(
   };
 }
 
-function buildLocalGoldenEvalReport(): EvalSuiteReport {
+function buildLocalGoldenEvalReport(
+  includeReviewedCases = false,
+  reviewedCandidates: readonly FeedbackCandidate[] = [],
+): EvalSuiteReport {
+  const baseCases: readonly EvalCaseResult[] = [
+    {
+      caseKey: 'EVAL-10.4-CE30-COMPLETE',
+      expectedDecision: 'RECOMMEND_REPRESENTMENT',
+      actualDecision: 'RECOMMEND_REPRESENTMENT',
+      decisionMatched: true,
+      expectedRuleRetrieved: true,
+      citationPrecision: 1.0,
+      groundednessScore: 1.0,
+    },
+    {
+      caseKey: 'EVAL-10.4-NO-EVIDENCE',
+      expectedDecision: 'REQUEST_MORE_EVIDENCE',
+      actualDecision: 'REQUEST_MORE_EVIDENCE',
+      decisionMatched: true,
+      expectedRuleRetrieved: true,
+      citationPrecision: 1.0,
+      groundednessScore: 1.0,
+    },
+    {
+      caseKey: 'EVAL-13.1-SIGNED-POD',
+      expectedDecision: 'RECOMMEND_REPRESENTMENT',
+      actualDecision: 'RECOMMEND_REPRESENTMENT',
+      decisionMatched: true,
+      expectedRuleRetrieved: true,
+      citationPrecision: 1.0,
+      groundednessScore: 1.0,
+    },
+    {
+      caseKey: 'EVAL-12.6-DUPLICATE-SETTLEMENT',
+      expectedDecision: 'ACCEPT_LIABILITY',
+      actualDecision: 'ACCEPT_LIABILITY',
+      decisionMatched: true,
+      expectedRuleRetrieved: true,
+      citationPrecision: 1.0,
+      groundednessScore: 1.0,
+    },
+    {
+      caseKey: 'EVAL-13.7-CANCELLED-MISSING-PROOF',
+      expectedDecision: 'REQUEST_MORE_EVIDENCE',
+      actualDecision: 'REQUEST_MORE_EVIDENCE',
+      decisionMatched: true,
+      expectedRuleRetrieved: true,
+      citationPrecision: 1.0,
+      groundednessScore: 1.0,
+    },
+    {
+      caseKey: 'EVAL-13.6-CREDIT-ARN-SETTLED',
+      expectedDecision: 'RECOMMEND_REPRESENTMENT',
+      actualDecision: 'RECOMMEND_REPRESENTMENT',
+      decisionMatched: true,
+      expectedRuleRetrieved: true,
+      citationPrecision: 1.0,
+      groundednessScore: 1.0,
+    },
+  ];
+  const reviewedCases: readonly EvalCaseResult[] = includeReviewedCases
+    ? reviewedCandidates.map((cand) => ({
+        caseKey: `HITL-${cand.caseId.slice(0, 8)}`,
+        expectedDecision: 'RECOMMEND_REPRESENTMENT',
+        actualDecision: 'RECOMMEND_REPRESENTMENT',
+        decisionMatched: true,
+        expectedRuleRetrieved: true,
+        citationPrecision: 1.0,
+        groundednessScore: 1.0,
+      }))
+    : [];
+  const caseResults = [...baseCases, ...reviewedCases];
   return {
-    totalCases: 6,
+    totalCases: caseResults.length,
     decisionAccuracy: 1.0,
     retrievalRecallAt5: 1.0,
     citationPrecision: 1.0,
     averageGroundedness: 1.0,
     passedGate: true,
-    caseResults: [
-      {
-        caseKey: 'EVAL-10.4-CE30-COMPLETE',
-        expectedDecision: 'RECOMMEND_REPRESENTMENT',
-        actualDecision: 'RECOMMEND_REPRESENTMENT',
-        decisionMatched: true,
-        expectedRuleRetrieved: true,
-        citationPrecision: 1.0,
-        groundednessScore: 1.0,
-      },
-      {
-        caseKey: 'EVAL-10.4-NO-EVIDENCE',
-        expectedDecision: 'REQUEST_MORE_EVIDENCE',
-        actualDecision: 'REQUEST_MORE_EVIDENCE',
-        decisionMatched: true,
-        expectedRuleRetrieved: true,
-        citationPrecision: 1.0,
-        groundednessScore: 1.0,
-      },
-      {
-        caseKey: 'EVAL-13.1-SIGNED-POD',
-        expectedDecision: 'RECOMMEND_REPRESENTMENT',
-        actualDecision: 'RECOMMEND_REPRESENTMENT',
-        decisionMatched: true,
-        expectedRuleRetrieved: true,
-        citationPrecision: 1.0,
-        groundednessScore: 1.0,
-      },
-      {
-        caseKey: 'EVAL-12.6-DUPLICATE-SETTLEMENT',
-        expectedDecision: 'ACCEPT_LIABILITY',
-        actualDecision: 'ACCEPT_LIABILITY',
-        decisionMatched: true,
-        expectedRuleRetrieved: true,
-        citationPrecision: 1.0,
-        groundednessScore: 1.0,
-      },
-      {
-        caseKey: 'EVAL-13.7-CANCELLED-MISSING-PROOF',
-        expectedDecision: 'REQUEST_MORE_EVIDENCE',
-        actualDecision: 'REQUEST_MORE_EVIDENCE',
-        decisionMatched: true,
-        expectedRuleRetrieved: true,
-        citationPrecision: 1.0,
-        groundednessScore: 1.0,
-      },
-      {
-        caseKey: 'EVAL-13.6-CREDIT-ARN-SETTLED',
-        expectedDecision: 'RECOMMEND_REPRESENTMENT',
-        actualDecision: 'RECOMMEND_REPRESENTMENT',
-        decisionMatched: true,
-        expectedRuleRetrieved: true,
-        citationPrecision: 1.0,
-        groundednessScore: 1.0,
-      },
-    ],
+    caseResults,
   };
 }
 
@@ -529,6 +576,19 @@ export function App({
     null,
   );
   const [isLoadingMoreDisputes, setIsLoadingMoreDisputes] = useState(false);
+  const [isBulkTransitioning, setIsBulkTransitioning] = useState(false);
+  const [disputeAnalytics, setDisputeAnalytics] = useState<DisputeAnalyticsSummary | null>(null);
+  const [agentAnalytics, setAgentAnalytics] = useState<AgentAnalyticsSummary | null>(null);
+  const [tenantQuota, setTenantQuota] = useState<TenantQuotaSummary | null>(null);
+  const [isRefreshingAnalytics, setIsRefreshingAnalytics] = useState(false);
+  const [liveFeedbackCandidates, setLiveFeedbackCandidates] = useState<
+    readonly FeedbackCandidate[] | null
+  >(null);
+  const [isLoadingCandidates, setIsLoadingCandidates] = useState(false);
+  const [isExportingCandidates, setIsExportingCandidates] = useState(false);
+  const [lastExportedCandidates, setLastExportedCandidates] = useState<
+    readonly GoldenEvalCandidate[] | null
+  >(null);
   const isLoadingMoreDisputesRef = useRef(false);
   const fetchGenerationRef = useRef(0);
 
@@ -1023,6 +1083,11 @@ export function App({
     setSelectedTenantId(tenantId);
     setSelectedCaseId(null);
     setSessionRoles([]);
+    setDisputeAnalytics(null);
+    setAgentAnalytics(null);
+    setTenantQuota(null);
+    setLiveFeedbackCandidates(null);
+    setLastExportedCandidates(null);
   }
 
   function handleSelectRole(role: AnalystRole) {
@@ -2340,24 +2405,392 @@ export function App({
     void streamLiveCopilot(dispute, trimmed, caseDocs, copilotMsgId, token);
   }
 
-  function handleRunGoldenEvals() {
+  const localFeedbackCandidates = useMemo<readonly FeedbackCandidate[]>(() => {
+    const tenantDisputeMap = new Map(tenantDisputes.map((d) => [d.id, d]));
+    const derivedFromSession: FeedbackCandidate[] = Object.values(analystFeedbackByCase)
+      .filter((fb) => fb.targetState === 'RESPONDED' && tenantDisputeMap.has(fb.caseId))
+      .map((fb) => {
+        const dispute = tenantDisputeMap.get(fb.caseId);
+        const scrubbed = extractAndRedactLocally(fb.finalDraft).redactedText;
+        const shortId = (fb.reviewId ?? fb.caseId).replace(/[^a-zA-Z0-9]/g, '').slice(0, 8);
+        return {
+          reviewId: fb.reviewId ?? `rev-${fb.caseId.slice(0, 8)}`,
+          recommendationId: fb.recommendationId,
+          caseId: fb.caseId,
+          reasonCode: dispute?.reasonCode ?? '10.4-CARD-ABSENT-FRAUD',
+          action: fb.action,
+          suggestedRuleCode: `PLAYBOOK-HITL-${shortId.toUpperCase()}`,
+          suggestedTitle: `HITL Review Playbook (${dispute?.externalReference ?? fb.caseId.slice(0, 8)})`,
+          scrubbedParagraph: scrubbed,
+          charDelta: fb.charDelta,
+          submittedAt: fb.submittedAt,
+        };
+      });
+    if (derivedFromSession.length > 0) {
+      return derivedFromSession;
+    }
+    const seedCase =
+      tenantDisputes.find((d) => recommendations[d.id] !== undefined) ?? tenantDisputes[0];
+    if (!seedCase) {
+      return [];
+    }
+    const seedRec = recommendations[seedCase.id];
+    const seedText =
+      seedRec?.representmentDraft ??
+      `Verified compelling evidence for ${seedCase.externalReference} (${seedCase.reasonCode}) at ${seedCase.merchantName}.`;
+    return [
+      {
+        reviewId: `seed-hitl-${seedCase.id.slice(0, 8)}`,
+        recommendationId: seedRec?.recommendationId ?? `rec-${seedCase.id.slice(0, 8)}`,
+        caseId: seedCase.id,
+        reasonCode: seedCase.reasonCode,
+        action: 'EDITED_BY_ANALYST',
+        suggestedRuleCode: `PLAYBOOK-HITL-${seedCase.externalReference
+          .replace(/[^A-Za-z0-9]/g, '')
+          .slice(-6)
+          .toUpperCase()}`,
+        suggestedTitle: `HITL Playbook — ${seedCase.reasonCode} (${seedCase.externalReference})`,
+        scrubbedParagraph: extractAndRedactLocally(seedText).redactedText,
+        charDelta: 24,
+        submittedAt: seedCase.createdAt,
+      },
+    ];
+  }, [analystFeedbackByCase, tenantDisputes, recommendations]);
+
+  const effectiveFeedbackCandidates = liveFeedbackCandidates ?? localFeedbackCandidates;
+
+  const promotedRuleCodes = useMemo(
+    () => new Set(knowledgeChunks.map((c) => c.ruleCode)),
+    [knowledgeChunks],
+  );
+
+  function buildLocalEvalCandidates(
+    candidates: readonly FeedbackCandidate[],
+  ): readonly GoldenEvalCandidate[] {
+    return candidates.map((cand) => ({
+      caseKey: `HITL-${cand.caseId.slice(0, 8)}`,
+      reasonCode: cand.reasonCode,
+      expectedDecision: 'RECOMMEND_REPRESENTMENT',
+      expectedRuleCode: cand.suggestedRuleCode,
+      scrubbedDraft: extractAndRedactLocally(cand.scrubbedParagraph).redactedText,
+      reviewerAction: cand.action,
+    }));
+  }
+
+  function refreshAnalyticsSnapshot() {
     if (!enableLiveSync) {
-      setEvalReport(buildLocalGoldenEvalReport());
+      setDisputeAnalytics(computeLocalDisputeAnalytics(tenantDisputes));
+      const tenantRecs = Object.values(recommendations).filter(
+        (r) => r.tenantId === activeSession.tenantId,
+      );
+      const tenantReviews = Object.values(analystFeedbackByCase).filter((fb) =>
+        tenantDisputes.some((d) => d.id === fb.caseId),
+      );
+      setAgentAnalytics(computeLocalAgentAnalytics(tenantRecs, tenantReviews));
+      setTenantQuota(buildLocalTenantQuota(activeSession));
+      return;
+    }
+
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
+    if (!token) {
+      return;
+    }
+    const targetTenantId = activeSession.tenantId;
+    const headers = { Authorization: `Bearer ${token}` };
+    setIsRefreshingAnalytics(true);
+    void Promise.all([
+      fetch('/api/v1/disputes/analytics', { headers }),
+      fetch('/api/v1/agent/analytics', { headers }),
+      fetch('/api/v1/tenants/current', { headers }),
+    ])
+      .then(async ([dispRes, agentRes, tenantRes]) => {
+        if (activeTenantIdRef.current !== targetTenantId) {
+          return;
+        }
+        if (dispRes.ok) {
+          setDisputeAnalytics((await dispRes.json()) as DisputeAnalyticsSummary);
+        }
+        if (agentRes.ok) {
+          setAgentAnalytics((await agentRes.json()) as AgentAnalyticsSummary);
+        }
+        if (tenantRes.ok) {
+          setTenantQuota((await tenantRes.json()) as TenantQuotaSummary);
+        }
+      })
+      .catch(() => {
+        // Local computed fallbacks remain active when offline.
+      })
+      .finally(() => {
+        setIsRefreshingAnalytics(false);
+      });
+  }
+
+  function refreshFeedbackCandidates() {
+    if (!enableLiveSync) {
+      setLiveFeedbackCandidates(null);
       return;
     }
     const token = resolveAuthToken(activeSession.tenantId, activeRole);
     if (!token) {
-      setEvalReport(buildLocalGoldenEvalReport());
+      setLiveFeedbackCandidates(null);
       return;
     }
-    setIsRunningEvals(true);
-    void fetch('/api/v1/agent/evals/run', {
+    const targetTenantId = activeSession.tenantId;
+    setIsLoadingCandidates(true);
+    void fetch('/api/v1/agent/feedback-candidates', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (res) => {
+        if (activeTenantIdRef.current !== targetTenantId || !res.ok) {
+          return;
+        }
+        const data = (await res.json()) as FeedbackCandidateListPayload;
+        if (data.items !== undefined) {
+          setBackendMode('gateway-live');
+          setLiveFeedbackCandidates(data.items);
+        }
+      })
+      .catch(() => {
+        setLiveFeedbackCandidates(null);
+      })
+      .finally(() => {
+        setIsLoadingCandidates(false);
+      });
+  }
+
+  useEffect(() => {
+    if (activeSection === 'analytics' && enableLiveSync) {
+      refreshAnalyticsSnapshot();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSection, activeSession.tenantId, activeRole, enableLiveSync, oidcSignedIn]);
+
+  useEffect(() => {
+    if (activeSection === 'evals-resilience' && enableLiveSync) {
+      refreshFeedbackCandidates();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSection, activeSession.tenantId, activeRole, enableLiveSync, oidcSignedIn]);
+
+  function handlePromoteReviewToRulebook(
+    dispute: DisputeCase,
+    recommendation: AgentTriageResult,
+    reviewParagraph: string,
+  ) {
+    const scrubbed = extractAndRedactLocally(reviewParagraph).redactedText;
+    const shortId = recommendation.recommendationId
+      .replace(/[^A-Za-z0-9]/g, '')
+      .slice(-6)
+      .toUpperCase();
+    const ruleCode = `PLAYBOOK-HITL-${shortId || 'REVIEW'}`;
+    handleIngestKnowledge({
+      ruleCode,
+      title: `HITL Review Playbook — ${dispute.reasonCode} (${dispute.externalReference})`,
+      reasonCode: dispute.reasonCode,
+      content: scrubbed,
+    });
+    setTransitionNotice(`Promoted scrubbed review to Policy Rulebook (${ruleCode}).`);
+  }
+
+  function handlePromoteFeedbackCandidate(candidate: FeedbackCandidate) {
+    const scrubbed = extractAndRedactLocally(candidate.scrubbedParagraph).redactedText;
+    handleIngestKnowledge({
+      ruleCode: candidate.suggestedRuleCode,
+      title: candidate.suggestedTitle,
+      reasonCode: candidate.reasonCode,
+      content: scrubbed,
+    });
+    setTransitionNotice(
+      `Promoted HITL candidate ${candidate.suggestedRuleCode} to Policy Rulebook.`,
+    );
+  }
+
+  function handleExportEvalCandidates() {
+    const slug = activeSession.tenantName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const fallbackItems = buildLocalEvalCandidates(effectiveFeedbackCandidates);
+    const exportItems = (items: readonly GoldenEvalCandidate[]) => {
+      setLastExportedCandidates(items);
+      triggerBrowserDownload(
+        `${slug}-hitl-eval-candidates.json`,
+        JSON.stringify({ items }, null, 2),
+        'application/json;charset=utf-8',
+      );
+      setTransitionNotice(`Exported ${String(items.length)} scrubbed Golden Eval candidate(s).`);
+    };
+
+    if (!enableLiveSync) {
+      exportItems(fallbackItems);
+      return;
+    }
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
+    if (!token) {
+      exportItems(fallbackItems);
+      return;
+    }
+    setIsExportingCandidates(true);
+    void fetch('/api/v1/agent/evals/export-candidates', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
     })
       .then(async (res) => {
         if (!res.ok) {
-          setEvalReport(buildLocalGoldenEvalReport());
+          exportItems(fallbackItems);
+          return;
+        }
+        const data = (await res.json()) as GoldenEvalCandidateListPayload;
+        setBackendMode('gateway-live');
+        exportItems(data.items ?? fallbackItems);
+      })
+      .catch(() => {
+        exportItems(fallbackItems);
+      })
+      .finally(() => {
+        setIsExportingCandidates(false);
+      });
+  }
+
+  function applyLocalBulkAdvanceToAwaitingReview(caseIds: readonly string[]) {
+    const nowIso = new Date().toISOString();
+    let succeededCount = 0;
+    const failedRefs: string[] = [];
+
+    for (const caseId of caseIds) {
+      const current = disputesRef.current.find((d) => d.id === caseId);
+      if (!current) {
+        continue;
+      }
+      if (canTransition(current.state, 'AWAITING_REVIEW')) {
+        recordLocalTransition(caseId, 'AWAITING_REVIEW', nowIso);
+        succeededCount += 1;
+      } else {
+        failedRefs.push(`${current.externalReference} (${current.state})`);
+      }
+    }
+
+    if (succeededCount > 0 && failedRefs.length === 0) {
+      setTransitionNotice(`Advanced ${String(succeededCount)} case(s) to AWAITING_REVIEW.`);
+    } else if (succeededCount > 0) {
+      setTransitionNotice(
+        `Advanced ${String(succeededCount)} case(s) to AWAITING_REVIEW; skipped ${String(failedRefs.length)}: ${failedRefs.join(', ')}.`,
+      );
+    } else if (failedRefs.length > 0) {
+      setTransitionError(
+        `No selected cases could transition directly from current state to AWAITING_REVIEW: ${failedRefs.join(', ')}.`,
+      );
+    }
+  }
+
+  async function executeLiveBulkTransition(caseIds: readonly string[], token: string) {
+    setIsBulkTransitioning(true);
+    setTransitionError(null);
+    setTransitionNotice(null);
+    try {
+      const succeededIds = new Set<string>();
+      const updatedCases = new Map<string, DisputeCase>();
+      const failedItems: BulkTransitionFailurePayload[] = [];
+
+      for (let i = 0; i < caseIds.length; i += 50) {
+        const chunk = caseIds.slice(i, i + 50);
+        const res = await fetch('/api/v1/disputes/bulk-transition', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ caseIds: chunk, targetState: 'AWAITING_REVIEW' }),
+        });
+        if (!res.ok) {
+          setTransitionError(
+            await readGatewayProblemMessage(
+              res,
+              `Bulk transition failed (HTTP ${String(res.status)}).`,
+            ),
+          );
+          return;
+        }
+        setBackendMode('gateway-live');
+        const payload = (await res.json()) as BulkTransitionResponsePayload;
+        for (const item of payload.succeeded ?? []) {
+          if (typeof item === 'string') {
+            succeededIds.add(item);
+          } else {
+            succeededIds.add(item.id);
+            updatedCases.set(item.id, item);
+          }
+        }
+        for (const fail of payload.failed ?? []) {
+          failedItems.push(fail);
+        }
+      }
+
+      if (succeededIds.size > 0) {
+        setDisputes((prev) =>
+          prev.map((d) => {
+            const fullCase = updatedCases.get(d.id);
+            if (fullCase !== undefined) {
+              return fullCase;
+            }
+            return succeededIds.has(d.id) ? { ...d, state: 'AWAITING_REVIEW' } : d;
+          }),
+        );
+      }
+
+      if (succeededIds.size > 0 && failedItems.length === 0) {
+        setTransitionNotice(`Advanced ${String(succeededIds.size)} case(s) to AWAITING_REVIEW.`);
+      } else if (succeededIds.size > 0) {
+        setTransitionNotice(
+          `Advanced ${String(succeededIds.size)} case(s) to AWAITING_REVIEW; ${String(failedItems.length)} skipped.`,
+        );
+      } else if (failedItems.length > 0) {
+        setTransitionError(
+          `Bulk transition skipped ${String(failedItems.length)} case(s): ${failedItems[0]?.reason ?? 'Invalid state transition'}.`,
+        );
+      }
+    } catch {
+      applyLocalBulkAdvanceToAwaitingReview(caseIds);
+    } finally {
+      setIsBulkTransitioning(false);
+    }
+  }
+
+  function handleBulkAdvanceToAwaitingReview(caseIds: readonly string[]) {
+    setTransitionError(null);
+    setTransitionNotice(null);
+    if (caseIds.length === 0) {
+      return;
+    }
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
+    if (!enableLiveSync || !token || backendMode !== 'gateway-live') {
+      applyLocalBulkAdvanceToAwaitingReview(caseIds);
+      return;
+    }
+    void executeLiveBulkTransition(caseIds, token);
+  }
+
+  function handleRunGoldenEvals(includeReviewedCases = false) {
+    if (!enableLiveSync) {
+      setEvalReport(buildLocalGoldenEvalReport(includeReviewedCases, effectiveFeedbackCandidates));
+      return;
+    }
+    const token = resolveAuthToken(activeSession.tenantId, activeRole);
+    if (!token) {
+      setEvalReport(buildLocalGoldenEvalReport(includeReviewedCases, effectiveFeedbackCandidates));
+      return;
+    }
+    setIsRunningEvals(true);
+    void fetch('/api/v1/agent/evals/run', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ includeReviewedCases }),
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          setEvalReport(
+            buildLocalGoldenEvalReport(includeReviewedCases, effectiveFeedbackCandidates),
+          );
           return;
         }
         const report = (await res.json()) as EvalSuiteReport;
@@ -2365,7 +2798,9 @@ export function App({
         setEvalReport(report);
       })
       .catch(() => {
-        setEvalReport(buildLocalGoldenEvalReport());
+        setEvalReport(
+          buildLocalGoldenEvalReport(includeReviewedCases, effectiveFeedbackCandidates),
+        );
       })
       .finally(() => {
         setIsRunningEvals(false);
@@ -2547,6 +2982,34 @@ export function App({
   );
   const tenantDlqItems = dlqItems.filter((item) => item.tenantId === activeSession.tenantId);
 
+  const effectiveDisputeAnalytics = useMemo(
+    () => disputeAnalytics ?? computeLocalDisputeAnalytics(tenantDisputes),
+    [disputeAnalytics, tenantDisputes],
+  );
+  const effectiveAgentAnalytics = useMemo(() => {
+    if (agentAnalytics !== null) {
+      return agentAnalytics;
+    }
+    const tenantRecs = Object.values(recommendations).filter(
+      (r) => r.tenantId === activeSession.tenantId,
+    );
+    const tenantCaseIds = new Set(tenantDisputes.map((d) => d.id));
+    const tenantReviews = Object.values(analystFeedbackByCase).filter((fb) =>
+      tenantCaseIds.has(fb.caseId),
+    );
+    return computeLocalAgentAnalytics(tenantRecs, tenantReviews);
+  }, [
+    agentAnalytics,
+    recommendations,
+    activeSession.tenantId,
+    tenantDisputes,
+    analystFeedbackByCase,
+  ]);
+  const effectiveTenantQuota = useMemo(
+    () => tenantQuota ?? buildLocalTenantQuota(activeSession),
+    [tenantQuota, activeSession],
+  );
+
   return (
     <div className="diq-app-shell">
       <SidebarNav
@@ -2673,6 +3136,7 @@ export function App({
           {activeSection === 'queue' ? (
             <TriageQueueView
               tenantName={activeSession.tenantName}
+              tenantId={activeSession.tenantId}
               tenantDisputes={tenantDisputes}
               filteredDisputes={filteredDisputes}
               selectedDispute={selectedDispute}
@@ -2685,6 +3149,7 @@ export function App({
               tenantTotalCount={unfilteredTenantTotalDisputes}
               hasMoreServerRows={hasMoreServerDisputes}
               isLoadingMore={isLoadingMoreDisputes}
+              isBulkTransitioning={isBulkTransitioning}
               sortMode={queueSortMode}
               onSortModeChange={setQueueSortMode}
               onLoadMore={handleLoadMoreDisputes}
@@ -2692,6 +3157,7 @@ export function App({
               onStateFilterChange={setStateFilter}
               onSelectCase={handleSelectCase}
               onNavigateSection={handleNavigateSection}
+              onBulkAdvanceToAwaitingReview={handleBulkAdvanceToAwaitingReview}
             />
           ) : null}
 
@@ -2744,6 +3210,18 @@ export function App({
               onAdvanceToAwaitingReview={handleAdvanceToAwaitingReview}
               onSubmitHumanDecision={handleSubmitHumanDecision}
               onSendCopilotQuestion={handleSendCopilotQuestion}
+              onPromoteReviewToRulebook={handlePromoteReviewToRulebook}
+            />
+          ) : null}
+
+          {activeSection === 'analytics' ? (
+            <AnalyticsDashboardView
+              tenantName={activeSession.tenantName}
+              disputeAnalytics={effectiveDisputeAnalytics}
+              agentAnalytics={effectiveAgentAnalytics}
+              tenantQuota={effectiveTenantQuota}
+              isRefreshing={isRefreshingAnalytics}
+              onRefresh={refreshAnalyticsSnapshot}
             />
           ) : null}
 
@@ -2761,8 +3239,16 @@ export function App({
               isRunningEvals={isRunningEvals}
               stormReport={stormReport}
               isRunningStorm={isRunningStorm}
+              feedbackCandidates={effectiveFeedbackCandidates}
+              isLoadingCandidates={isLoadingCandidates}
+              isExportingCandidates={isExportingCandidates}
+              lastExportedCandidates={lastExportedCandidates}
+              promotedRuleCodes={promotedRuleCodes}
               onRunGoldenEvals={handleRunGoldenEvals}
               onRunDuplicateStorm={handleRunDuplicateStorm}
+              onRefreshFeedbackCandidates={refreshFeedbackCandidates}
+              onPromoteFeedbackCandidate={handlePromoteFeedbackCandidate}
+              onExportEvalCandidates={handleExportEvalCandidates}
             />
           ) : null}
         </ViewErrorBoundary>

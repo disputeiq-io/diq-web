@@ -18,6 +18,7 @@ describe('workspaceRouter', () => {
       expect(isCaseScopedSection('file-dispute')).toBe(false);
       expect(isCaseScopedSection('policy-rulebook')).toBe(false);
       expect(isCaseScopedSection('evals-resilience')).toBe(false);
+      expect(isCaseScopedSection('analytics')).toBe(false);
     });
   });
 
@@ -43,6 +44,10 @@ describe('workspaceRouter', () => {
       });
       expect(parseWorkspaceRoute('/quality-lab')).toEqual({
         section: 'evals-resilience',
+        caseId: null,
+      });
+      expect(parseWorkspaceRoute('/analytics')).toEqual({
+        section: 'analytics',
         caseId: null,
       });
     });
@@ -103,6 +108,7 @@ describe('workspaceRouter', () => {
       expect(buildWorkspacePath('file-dispute', null)).toBe('/file-dispute');
       expect(buildWorkspacePath('policy-rulebook', null)).toBe('/policy-rulebook');
       expect(buildWorkspacePath('evals-resilience', null)).toBe('/quality-lab');
+      expect(buildWorkspacePath('analytics', null)).toBe('/analytics');
 
       expect(buildWorkspacePath('evidence-idp', 'abc-123')).toBe('/cases/abc-123/evidence');
       expect(buildWorkspacePath('evidence-idp', 'case id/1')).toBe('/cases/case%20id%2F1/evidence');
@@ -134,6 +140,9 @@ describe('workspaceRouter', () => {
       );
       expect(getWorkspacePageTitle('evals-resilience', null, 'DisputeIQ')).toBe(
         'Quality & Resilience Lab · DisputeIQ',
+      );
+      expect(getWorkspacePageTitle('analytics', null, 'DisputeIQ')).toBe(
+        'Analytics & Recovery · DisputeIQ',
       );
     });
   });

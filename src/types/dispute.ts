@@ -19,7 +19,8 @@ export type WorkspaceSection =
   | 'events-dlq'
   | 'ai-triage'
   | 'policy-rulebook'
-  | 'evals-resilience';
+  | 'evals-resilience'
+  | 'analytics';
 
 export type SseConnectionState = 'connecting' | 'connected' | 'local-only';
 
@@ -231,4 +232,67 @@ export interface StormSimulationReport {
   readonly distinctCaseIdsObserved: number;
   readonly durationMs: number;
   readonly executedOnVirtualThreads: boolean;
+}
+
+export interface FeedbackCandidate {
+  readonly reviewId: string;
+  readonly recommendationId: string;
+  readonly caseId: string;
+  readonly reasonCode: string;
+  readonly action: AnalystFeedbackAction;
+  readonly suggestedRuleCode: string;
+  readonly suggestedTitle: string;
+  readonly scrubbedParagraph: string;
+  readonly charDelta: number;
+  readonly submittedAt: string;
+}
+
+export interface GoldenEvalCandidate {
+  readonly caseKey: string;
+  readonly reasonCode: string;
+  readonly expectedDecision: string;
+  readonly expectedRuleCode: string;
+  readonly scrubbedDraft: string;
+  readonly reviewerAction: AnalystFeedbackAction;
+}
+
+export interface DisputeAnalyticsSummary {
+  readonly totalCases: number;
+  readonly openCases: number;
+  readonly wonCases: number;
+  readonly lostCases: number;
+  readonly respondedCases: number;
+  readonly acceptedLiabilityCases: number;
+  readonly expiredCases: number;
+  readonly recoveryRate: number;
+  readonly recoveredAmountCents: number;
+  readonly openExposureAmountCents: number;
+  readonly totalAmountCents: number;
+  readonly overdueOpenCases: number;
+  readonly dueWithin24hCases: number;
+  readonly stateCounts: Readonly<Record<string, number>>;
+}
+
+export interface AgentAnalyticsSummary {
+  readonly totalRecommendations: number;
+  readonly totalReviews: number;
+  readonly acceptedAsIsCount: number;
+  readonly editedByAnalystCount: number;
+  readonly rejectedLiabilityCount: number;
+  readonly analystEditRate: number;
+  readonly averageGroundedness: number;
+  readonly averageCitationPrecision: number;
+  readonly averageConfidence: number;
+  readonly estimatedTokensConsumed: number;
+}
+
+export interface TenantQuotaSummary {
+  readonly id: string;
+  readonly slug: string;
+  readonly displayName: string;
+  readonly plan: string;
+  readonly requestsPerMinute: number;
+  readonly monthlyTokenBudget: number;
+  readonly active: boolean;
+  readonly createdAt: string;
 }
