@@ -118,7 +118,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
             handleApplyPreset(e.target.value);
           }}
         >
-          <option value="">Choose a synthetic VROL / card-network scenario...</option>
+          <option value="">Choose a synthetic CardNet / card-network scenario...</option>
           {DISPUTE_FILING_PRESETS.map((preset, idx) => (
             <option key={preset.id} value={String(idx)}>
               {preset.label} ({preset.badge})

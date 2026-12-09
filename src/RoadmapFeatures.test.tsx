@@ -373,7 +373,7 @@ describe('Roadmap P1 & P2 workspace features (DIQ-444)', () => {
   });
 
   describe('P1 #8 — Representment Packet Builder buttons in PolicyRagAndAiView', () => {
-    it('downloads vrol-synth-1.0 JSON and valid PDF 1.4 bytes without raw PANs', async () => {
+    it('downloads cardnet-packet-1.0 JSON and valid PDF 1.4 bytes without raw PANs', async () => {
       const createdBlobs: Blob[] = [];
       vi.stubGlobal('URL', {
         ...URL,
@@ -388,7 +388,7 @@ describe('Roadmap P1 & P2 workspace features (DIQ-444)', () => {
       render(<App />);
       fireEvent.click(screen.getByRole('button', { name: /AI Triage & Copilot/i }));
 
-      fireEvent.click(screen.getByRole('button', { name: 'Download VROL JSON' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Download Network JSON' }));
       fireEvent.click(screen.getByRole('button', { name: 'Download PDF Packet' }));
 
       expect(createdBlobs).toHaveLength(2);
@@ -396,15 +396,18 @@ describe('Roadmap P1 & P2 workspace features (DIQ-444)', () => {
       const pdfBlob = createdBlobs[1];
       expect(jsonBlob).toBeDefined();
       expect(pdfBlob).toBeDefined();
-      const vrolJson = jsonBlob !== undefined ? await readBlobAsText(jsonBlob) : '';
-      expect(vrolJson).toContain('"schemaVersion": "vrol-synth-1.0"');
-      expect(vrolJson).toContain('NET-ALPHA-9042');
+      const networkJson = jsonBlob !== undefined ? await readBlobAsText(jsonBlob) : '';
+      expect(networkJson).toContain('"schemaVersion": "cardnet-packet-1.0"');
+      expect(networkJson).toContain('NET-ALPHA-9042');
+      const forbiddenBrandPattern = new RegExp(['v' + 'isa', 'v' + 'rol'].join('|'), 'i');
+      expect(networkJson).not.toMatch(forbiddenBrandPattern);
 
       const pdfBuffer =
         pdfBlob !== undefined ? await readBlobAsArrayBuffer(pdfBlob) : new ArrayBuffer(0);
       const pdfText = new TextDecoder('latin1').decode(pdfBuffer);
       expect(pdfText.startsWith('%PDF-1.4\n')).toBe(true);
       expect(pdfText.trimEnd().endsWith('%%EOF')).toBe(true);
+      expect(pdfText).not.toMatch(forbiddenBrandPattern);
     });
   });
 

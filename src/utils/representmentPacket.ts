@@ -16,8 +16,8 @@ export interface RepresentmentPacketInput {
   readonly generatedAt?: string;
 }
 
-export interface VrolRepresentmentPacket {
-  readonly schemaVersion: 'vrol-synth-1.0';
+export interface NetworkRepresentmentPacket {
+  readonly schemaVersion: 'cardnet-packet-1.0';
   readonly generatedAt: string;
   readonly case: {
     readonly id: string;
@@ -135,7 +135,7 @@ function wrapLine(text: string, maxChars: number, bold = false): readonly PdfLin
   return lines;
 }
 
-function buildPdfLines(packet: VrolRepresentmentPacket): readonly PdfLine[] {
+function buildPdfLines(packet: NetworkRepresentmentPacket): readonly PdfLine[] {
   const lines: PdfLine[] = [];
   const amountFormatted = `${(packet.case.amountCents / 100).toFixed(2)} ${packet.case.currency}`;
 
@@ -252,17 +252,17 @@ function asciiToBytes(text: string): Uint8Array {
 }
 
 /**
- * Builds a synthetic VROL (`vrol-synth-1.0`) JSON representment packet with all PAN/PII scrubbed.
+ * Builds a vendor-neutral CardNet (`cardnet-packet-1.0`) JSON representment packet with all PAN/PII scrubbed.
  */
-export function buildVrolRepresentmentJson(
+export function buildNetworkRepresentmentJson(
   input: RepresentmentPacketInput,
-): VrolRepresentmentPacket {
+): NetworkRepresentmentPacket {
   const generatedAt = input.generatedAt ?? new Date().toISOString();
   const effectiveDraft =
     input.draftText.trim().length > 0 ? input.draftText : input.recommendation.representmentDraft;
 
   return {
-    schemaVersion: 'vrol-synth-1.0',
+    schemaVersion: 'cardnet-packet-1.0',
     generatedAt,
     case: {
       id: input.dispute.id,
@@ -317,7 +317,7 @@ export function buildVrolRepresentmentJson(
  * with exact xref byte offsets and redacted evidence/citations.
  */
 export function buildRepresentmentPdfBytes(input: RepresentmentPacketInput): Uint8Array {
-  const packet = buildVrolRepresentmentJson(input);
+  const packet = buildNetworkRepresentmentJson(input);
   const allLines = buildPdfLines(packet);
   const linesPerPage = 50;
   const pages: (readonly PdfLine[])[] = [];

@@ -6,7 +6,7 @@ import type {
   DisputeCase,
   EvidenceDocument,
 } from '../types/dispute';
-import { buildRepresentmentPdfBytes, buildVrolRepresentmentJson } from './representmentPacket';
+import { buildNetworkRepresentmentJson, buildRepresentmentPdfBytes } from './representmentPacket';
 
 function makeDispute(overrides: Partial<DisputeCase> = {}): DisputeCase {
   return {
@@ -40,10 +40,10 @@ function makeRecommendation(): AgentTriageResult {
     promptVersion: 'triage-v1',
     evidenceGaps: [],
     representmentDraft:
-      'Representment under [RULE-VISA-10.4-CE30] for card 4111111111111111 and phone (415) 555-0199.',
+      'Representment under [RULE-CN-10.4-CE30] for card 4111111111111111 and phone (415) 555-0199.',
     citations: [
       {
-        ruleCode: 'RULE-VISA-10.4-CE30',
+        ruleCode: 'RULE-CN-10.4-CE30',
         title: 'Reason Code 10.4 — Compelling Evidence 3.0',
         snippet: 'Two prior undisputed transactions matched device fingerprint dfp_99281a.',
       },
@@ -135,10 +135,10 @@ function assertValidPdfStructure(bytes: Uint8Array): void {
 }
 
 describe('representmentPacket', () => {
-  it('builds synthetic vrol-synth-1.0 JSON with zero raw PANs or PII leaks', () => {
+  it('builds synthetic cardnet-packet-1.0 JSON with zero raw PANs or PII leaks', () => {
     const dispute = makeDispute();
     const rec = makeRecommendation();
-    const packet = buildVrolRepresentmentJson({
+    const packet = buildNetworkRepresentmentJson({
       dispute,
       recommendation: rec,
       draftText: rec.representmentDraft,
@@ -147,13 +147,15 @@ describe('representmentPacket', () => {
       generatedAt: '2026-12-08T12:00:00Z',
     });
 
-    expect(packet.schemaVersion).toBe('vrol-synth-1.0');
+    expect(packet.schemaVersion).toBe('cardnet-packet-1.0');
     expect(packet.generatedAt).toBe('2026-12-08T12:00:00Z');
     expect(packet.case.externalReference).toBe('NET-ALPHA-9042');
     expect(packet.citations).toHaveLength(1);
     expect(packet.evidenceArtifacts).toHaveLength(1);
 
     const serialized = JSON.stringify(packet);
+    const forbiddenBrandPattern = new RegExp(['v' + 'isa', 'v' + 'rol'].join('|'), 'i');
+    expect(serialized).not.toMatch(forbiddenBrandPattern);
     expect(serialized).not.toContain('4111-1111-1111-1111');
     expect(serialized).not.toContain('4111111111111111');
     expect(serialized).not.toContain('5500-0000-0000-0004');
@@ -183,7 +185,9 @@ describe('representmentPacket', () => {
 
     const text = decodeAscii(bytes);
     expect(text).toContain('NET-ALPHA-9042');
-    expect(text).toContain('RULE-VISA-10.4-CE30');
+    expect(text).toContain('RULE-CN-10.4-CE30');
+    const forbiddenBrandPattern = new RegExp(['v' + 'isa', 'v' + 'rol'].join('|'), 'i');
+    expect(text).not.toMatch(forbiddenBrandPattern);
     expect(text).toContain('****-****-****-1111');
     expect(text).toContain('****-****-****-0004');
     expect(text).not.toContain('4111-1111-1111-1111');

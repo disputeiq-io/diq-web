@@ -135,7 +135,7 @@ describe('App multi-view sidebar workspace', () => {
     fireEvent.change(draftEditor, {
       target: {
         value:
-          'Edited Representment Package citing [RULE-VISA-13.1] with carrier signed POD TRK-UPS-77319044.',
+          'Edited Representment Package citing [RULE-CN-13.1] with carrier signed POD TRK-UPS-77319044.',
       },
     });
     expect(screen.getByText('Edited by Analyst (Diff Captured)')).toBeInTheDocument();
@@ -162,7 +162,7 @@ describe('App multi-view sidebar workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ask Copilot' }));
 
     expect(screen.getByText(/Grounded Copilot guidance for NET-ALPHA-9042/)).toBeInTheDocument();
-    expect(screen.getAllByText('[RULE-VISA-10.4-CE30]').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('[RULE-CN-10.4-CE30]').length).toBeGreaterThan(0);
   });
 
   it('triggers and displays a live SSE timeline notification alert (#3)', () => {
@@ -284,7 +284,7 @@ describe('App multi-view sidebar workspace', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Policy Rulebook/i }));
     expect(screen.getByRole('button', { name: 'Search Rulebook' })).toBeInTheDocument();
-    expect(screen.getAllByText(/RULE-VISA-10\.4-CE30/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/RULE-CN-10\.4-CE30/).length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('button', { name: /\+ Ingest Tenant Playbook/i }));
     expect(screen.getByRole('button', { name: 'Ingest Tenant Policy Chunk' })).toBeInTheDocument();
@@ -599,7 +599,7 @@ describe('App multi-view sidebar workspace', () => {
       representmentDraft: 'Original AI representment draft.',
       citations: [
         {
-          ruleCode: 'RULE-VISA-10.4-CE30',
+          ruleCode: 'RULE-CN-10.4-CE30',
           title: 'CE 3.0 Remedy',
           snippet: 'Prior undisputed transactions.',
         },

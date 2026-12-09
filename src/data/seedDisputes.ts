@@ -177,7 +177,7 @@ export const DISPUTE_FILING_PRESETS: readonly DisputePreset[] = [
     id: 'preset-fraud-10-4',
     label: '10.4 Card-Absent Fraud',
     badge: '$920.00 · Cloud GPU Cluster',
-    externalReferencePrefix: 'VROL-104',
+    externalReferencePrefix: 'CN-104',
     cardNetwork: 'CARDNET_SYNTH',
     reasonCode: '10.4-CARD-ABSENT-FRAUD',
     amountCents: 92000,
@@ -189,7 +189,7 @@ export const DISPUTE_FILING_PRESETS: readonly DisputePreset[] = [
     id: 'preset-mnr-13-1',
     label: '13.1 Merchandise Not Received',
     badge: '$1,450.00 · Laptop Shipment',
-    externalReferencePrefix: 'VROL-131',
+    externalReferencePrefix: 'CN-131',
     cardNetwork: 'CARDNET_SYNTH',
     reasonCode: '13.1-MERCHANDISE-NOT-RECEIVED',
     amountCents: 145000,
@@ -201,7 +201,7 @@ export const DISPUTE_FILING_PRESETS: readonly DisputePreset[] = [
     id: 'preset-dup-12-6',
     label: '12.6 Duplicate Processing',
     badge: '$365.00 · POS Terminal Retry',
-    externalReferencePrefix: 'VROL-126',
+    externalReferencePrefix: 'CN-126',
     cardNetwork: 'CARDNET_SYNTH',
     reasonCode: '12.6-DUPLICATE-PROCESSING',
     amountCents: 36500,
@@ -213,7 +213,7 @@ export const DISPUTE_FILING_PRESETS: readonly DisputePreset[] = [
     id: 'preset-cancel-13-7',
     label: '13.7 Cancelled Subscription',
     badge: '$540.00 · Annual Seat Renewal',
-    externalReferencePrefix: 'VROL-137',
+    externalReferencePrefix: 'CN-137',
     cardNetwork: 'CARDNET_SYNTH',
     reasonCode: '13.7-CANCELLED-RECURRING',
     amountCents: 54000,
@@ -225,7 +225,7 @@ export const DISPUTE_FILING_PRESETS: readonly DisputePreset[] = [
     id: 'preset-credit-13-6',
     label: '13.6 Credit Not Processed',
     badge: '$680.00 · Returned Hardware',
-    externalReferencePrefix: 'VROL-136',
+    externalReferencePrefix: 'CN-136',
     cardNetwork: 'CARDNET_SYNTH',
     reasonCode: '13.6-CREDIT-NOT-PROCESSED',
     amountCents: 68000,
@@ -244,8 +244,8 @@ Contact: buyer@issuer-alpha.example | (415) 555-0199`;
 
 export const EVIDENCE_IDP_PRESETS: readonly EvidencePreset[] = [
   {
-    id: 'ev-receipt-visa',
-    label: 'Cloud Receipt (Visa PAN + Email + Phone)',
+    id: 'ev-receipt-cardnet',
+    label: 'Cloud Receipt (CardNet PAN + Email + Phone)',
     documentType: 'RECEIPT',
     fileName: 'cloudscale-receipt.txt',
     rawText: SAMPLE_RECEIPT_TEXT,
@@ -277,7 +277,7 @@ Account Email: devops.lead@issuer-alpha.example | Support Phone: +1 415-555-0199
   },
   {
     id: 'ev-stmt-mc',
-    label: 'Cardholder Statement (Mastercard PAN + Duplicate Tap)',
+    label: 'Cardholder Statement (CardNet PAN + Duplicate Tap)',
     documentType: 'CARDHOLDER_STATEMENT',
     fileName: 'cardholder-statement-dup.txt',
     rawText: `Merchant: Metro Transit Pass
@@ -433,7 +433,7 @@ export const SEED_TIMELINE_EVENTS: readonly TimelineEvent[] = [
     caseId: 'a1000001-0000-4000-8000-000000000001',
     topic: 'ai.recommendation.generated.v1',
     summary:
-      'LangGraph4j Triage completed (Confidence: 94%, Groundedness: 100%) -> RECOMMEND_REPRESENTMENT [RULE-VISA-10.4-CE30]',
+      'LangGraph4j Triage completed (Confidence: 94%, Groundedness: 100%) -> RECOMMEND_REPRESENTMENT [RULE-CN-10.4-CE30]',
     payloadJson: '{"decision":"RECOMMEND_REPRESENTMENT"}',
     occurredAt: '2026-11-18T08:21:30Z',
     ingestedAt: '2026-11-18T08:21:31Z',
@@ -456,14 +456,14 @@ export const SEED_KNOWLEDGE_CHUNKS: readonly KnowledgeChunkItem[] = [
   {
     id: 'kc-10-4-ce30',
     tenantId: '00000000-0000-0000-0000-000000000000',
-    ruleCode: 'RULE-VISA-10.4-CE30',
+    ruleCode: 'RULE-CN-10.4-CE30',
     title: 'Reason Code 10.4 — Compelling Evidence 3.0 (CE 3.0) Remedy',
     network: 'CARDNET_SYNTH',
     reasonCode: '10.4-CARD-ABSENT-FRAUD',
     sourceType: 'NETWORK_RULEBOOK',
     headingPath: 'Rulebook > Fraud > 10.4 Card-Absent Environment > Section 4.2 CE 3.0',
     content:
-      'To shift liability under Reason Code 10.4 (Other Fraud — Card-Absent Environment) using Compelling Evidence 3.0, the merchant must provide at least two prior undisputed transactions settled more than 120 days (or 60-120 days under VROL pre-dispute) before the dispute date where at least two core data elements (IP address, Device ID/Fingerprint, shipping address, or account login ID) match the disputed transaction.',
+      'To shift liability under Reason Code 10.4 (Other Fraud — Card-Absent Environment) using Compelling Evidence 3.0, the merchant must provide at least two prior undisputed transactions settled more than 120 days (or 60-120 days under CardNet pre-dispute) before the dispute date where at least two core data elements (IP address, Device ID/Fingerprint, shipping address, or account login ID) match the disputed transaction.',
     rrfScore: 0.0328,
     cosineScore: 0.94,
     lexicalScore: 0.89,
@@ -471,7 +471,7 @@ export const SEED_KNOWLEDGE_CHUNKS: readonly KnowledgeChunkItem[] = [
   {
     id: 'kc-13-1-pod',
     tenantId: '00000000-0000-0000-0000-000000000000',
-    ruleCode: 'RULE-VISA-13.1-POD',
+    ruleCode: 'RULE-CN-13.1-POD',
     title: 'Reason Code 13.1 — Merchandise/Services Not Received Representment',
     network: 'CARDNET_SYNTH',
     reasonCode: '13.1-MERCHANDISE-NOT-RECEIVED',
@@ -486,7 +486,7 @@ export const SEED_KNOWLEDGE_CHUNKS: readonly KnowledgeChunkItem[] = [
   {
     id: 'kc-12-6-dup',
     tenantId: '00000000-0000-0000-0000-000000000000',
-    ruleCode: 'RULE-VISA-12.6-DUP',
+    ruleCode: 'RULE-CN-12.6-DUP',
     title: 'Reason Code 12.6 — Duplicate Processing & Remedies',
     network: 'CARDNET_SYNTH',
     reasonCode: '12.6-DUPLICATE-PROCESSING',
@@ -501,7 +501,7 @@ export const SEED_KNOWLEDGE_CHUNKS: readonly KnowledgeChunkItem[] = [
   {
     id: 'kc-13-7-rec',
     tenantId: '00000000-0000-0000-0000-000000000000',
-    ruleCode: 'RULE-VISA-13.7-CANCEL',
+    ruleCode: 'RULE-CN-13.7-CANCEL',
     title: 'Reason Code 13.7 — Cancelled Merchandise/Services & Subscription Disclosure',
     network: 'CARDNET_SYNTH',
     reasonCode: '13.7-CANCELLED-RECURRING',
@@ -516,7 +516,7 @@ export const SEED_KNOWLEDGE_CHUNKS: readonly KnowledgeChunkItem[] = [
   {
     id: 'kc-13-6-cred',
     tenantId: '00000000-0000-0000-0000-000000000000',
-    ruleCode: 'RULE-VISA-13.6-CREDIT',
+    ruleCode: 'RULE-CN-13.6-CREDIT',
     title: 'Reason Code 13.6 — Credit Not Processed Return Policy Rules',
     network: 'CARDNET_SYNTH',
     reasonCode: '13.6-CREDIT-NOT-PROCESSED',
@@ -543,10 +543,10 @@ export const SEED_AI_RECOMMENDATIONS: Readonly<Record<string, AgentTriageResult>
     promptVersion: 'triage-v1',
     evidenceGaps: [],
     representmentDraft:
-      'Representment submitted under [RULE-VISA-10.4-CE30]: Disputed charge of $485.00 at CloudScale Hosting Co (Order ORD-2026-9042) satisfies Compelling Evidence 3.0. Extracted telemetry confirms two prior undisputed transactions (ORD-2026-7100 and ORD-2026-7890) sharing identical Device Fingerprint dfp_99281a, IP address, and AVS/CVV match on card ****-****-****-1111. Requesting full liability shift to issuer.',
+      'Representment submitted under [RULE-CN-10.4-CE30]: Disputed charge of $485.00 at CloudScale Hosting Co (Order ORD-2026-9042) satisfies Compelling Evidence 3.0. Extracted telemetry confirms two prior undisputed transactions (ORD-2026-7100 and ORD-2026-7890) sharing identical Device Fingerprint dfp_99281a, IP address, and AVS/CVV match on card ****-****-****-1111. Requesting full liability shift to issuer.',
     citations: [
       {
-        ruleCode: 'RULE-VISA-10.4-CE30',
+        ruleCode: 'RULE-CN-10.4-CE30',
         title: 'Reason Code 10.4 — Compelling Evidence 3.0 (CE 3.0) Remedy',
         snippet:
           'Merchant must provide at least two prior undisputed transactions where at least two core data elements (IP address, Device ID/Fingerprint) match.',
@@ -569,7 +569,7 @@ export const SEED_AI_RECOMMENDATIONS: Readonly<Record<string, AgentTriageResult>
         node: 'RETRIEVE_RULEBOOK_HYBRID',
         status: 'COMPLETED',
         summary:
-          'Parallel virtual-thread dense + sparse RRF retrieved RULE-VISA-10.4-CE30 (RRF=0.0328).',
+          'Parallel virtual-thread dense + sparse RRF retrieved RULE-CN-10.4-CE30 (RRF=0.0328).',
         durationMs: 11,
       },
       {
@@ -582,7 +582,7 @@ export const SEED_AI_RECOMMENDATIONS: Readonly<Record<string, AgentTriageResult>
       {
         node: 'DRAFT_CITED_REPRESENTMENT',
         status: 'COMPLETED',
-        summary: 'Generated representment response citing [RULE-VISA-10.4-CE30].',
+        summary: 'Generated representment response citing [RULE-CN-10.4-CE30].',
         durationMs: 18,
       },
       {

@@ -10,8 +10,8 @@ import type {
 import { triggerBrowserDownload } from '../utils/auditExport';
 import { isPostReviewState, isPreReviewState } from '../utils/disputeStateMachine';
 import {
+  buildNetworkRepresentmentJson,
   buildRepresentmentPdfBytes,
-  buildVrolRepresentmentJson,
 } from '../utils/representmentPacket';
 import { CaseCopilotPanel } from './CaseCopilotPanel';
 import { EvidenceChecklistCard } from './EvidenceChecklistCard';
@@ -106,11 +106,11 @@ export function PolicyRagAndAiView({
     }
   }
 
-  function handleDownloadVrolJson() {
+  function handleDownloadNetworkJson() {
     if (selectedDispute === undefined || activeRecommendation === undefined) {
       return;
     }
-    const packet = buildVrolRepresentmentJson({
+    const packet = buildNetworkRepresentmentJson({
       dispute: selectedDispute,
       recommendation: activeRecommendation,
       draftText: editedDraft,
@@ -118,7 +118,7 @@ export function PolicyRagAndAiView({
       analystFeedback,
     });
     triggerBrowserDownload(
-      `${selectedDispute.externalReference}-vrol-packet.json`,
+      `${selectedDispute.externalReference}-network-packet.json`,
       JSON.stringify(packet, null, 2),
       'application/json;charset=utf-8',
     );
@@ -322,9 +322,9 @@ export function PolicyRagAndAiView({
                               type="button"
                               className="diq-btn"
                               style={{ padding: '0.2rem 0.55rem', fontSize: '0.75rem' }}
-                              onClick={handleDownloadVrolJson}
+                              onClick={handleDownloadNetworkJson}
                             >
-                              Download VROL JSON
+                              Download Network JSON
                             </button>
                             <button
                               type="button"
