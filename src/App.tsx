@@ -255,7 +255,7 @@ function buildLocalCopilotReply(
     chunks[0] ?? {
       id: 'kc-default',
       tenantId: '00000000-0000-0000-0000-000000000000',
-      ruleCode: 'RULE-VISA-10.4-CE30',
+      ruleCode: 'RULE-CN-10.4-CE30',
       title: 'Reason Code 10.4 — Compelling Evidence 3.0 Remedy',
       network: 'CARDNET_SYNTH',
       reasonCode: dispute.reasonCode,
@@ -414,7 +414,7 @@ function buildLocalTriageRecommendation(
     chunks[0] ?? {
       id: 'kc-default',
       tenantId: '00000000-0000-0000-0000-000000000000',
-      ruleCode: 'RULE-VISA-10.4-CE30',
+      ruleCode: 'RULE-CN-10.4-CE30',
       title: 'Reason Code 10.4 — Compelling Evidence 3.0 Remedy',
       network: 'CARDNET_SYNTH',
       reasonCode: dispute.reasonCode,

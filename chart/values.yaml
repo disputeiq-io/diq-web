@@ -12,6 +12,8 @@ probes:
   readinessPath: /
 securityContext:
   readOnlyRootFilesystem: false
+pdb:
+  minAvailable: 1
 resources:
   requests:
     cpu: 50m
