@@ -305,16 +305,8 @@ export function TriageQueueView({
 
   return (
     <section aria-labelledby="queue-heading" className="diq-queue-shell">
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '0.75rem',
-        }}
-      >
-        <div>
+      <div className="diq-page-header" style={{ alignItems: 'center' }}>
+        <div style={{ minWidth: 0 }}>
           <h2 id="queue-heading" style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}>
             Triage Queue — {tenantName} ({filteredDisputes.length} / {effectiveHeaderTotal})
           </h2>
@@ -334,7 +326,7 @@ export function TriageQueueView({
       </div>
 
       <div className="diq-kpi-grid">
-        <div className="diq-card" style={{ padding: '0.65rem 0.85rem' }}>
+        <div className="diq-card" style={{ padding: '0.6rem 0.85rem' }}>
           <div style={{ fontSize: '0.72rem', color: 'var(--diq-muted)' }}>Active Cases</div>
           <div
             style={{ fontSize: '1.125rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
@@ -342,7 +334,7 @@ export function TriageQueueView({
             {effectiveHeaderTotal}
           </div>
         </div>
-        <div className="diq-card" style={{ padding: '0.65rem 0.85rem' }}>
+        <div className="diq-card" style={{ padding: '0.6rem 0.85rem' }}>
           <div style={{ fontSize: '0.72rem', color: 'var(--diq-muted)' }}>Needs Review</div>
           <div
             style={{ fontSize: '1.125rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
@@ -350,7 +342,7 @@ export function TriageQueueView({
             {needsReviewCount}
           </div>
         </div>
-        <div className="diq-card" style={{ padding: '0.65rem 0.85rem' }}>
+        <div className="diq-card" style={{ padding: '0.6rem 0.85rem' }}>
           <div style={{ fontSize: '0.72rem', color: 'var(--diq-muted)' }}>Open Exposure</div>
           <div
             style={{ fontSize: '1.125rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
@@ -358,7 +350,7 @@ export function TriageQueueView({
             {formatCurrency(openExposureCents, 'USD')}
           </div>
         </div>
-        <div className="diq-card" style={{ padding: '0.65rem 0.85rem' }}>
+        <div className="diq-card" style={{ padding: '0.6rem 0.85rem' }}>
           <div style={{ fontSize: '0.72rem', color: 'var(--diq-muted)' }}>Resolved / Responded</div>
           <div
             style={{ fontSize: '1.125rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
@@ -369,87 +361,93 @@ export function TriageQueueView({
       </div>
 
       <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '0.75rem',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <label htmlFor="queue-status-filter" style={{ fontSize: '0.78125rem', fontWeight: 600 }}>
-            Filter by Status
-          </label>
-          <select
-            id="queue-status-filter"
-            className="diq-select"
-            style={{ width: 'auto', minWidth: 190 }}
-            value={stateFilter}
-            onChange={(e) => {
-              onStateFilterChange(e.target.value as 'ALL' | DisputeState);
-            }}
-          >
-            {QUEUE_FILTER_OPTIONS.map((st) => (
-              <option key={st} value={st}>
-                {st === 'ALL' ? 'All Statuses' : STATUS_META[st].label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <label htmlFor="queue-search" style={{ fontSize: '0.78125rem', fontWeight: 600 }}>
-            Search Queue
-          </label>
-          <input
-            id="queue-search"
-            type="search"
-            className="diq-input"
-            style={{ width: 'clamp(220px, 22vw, 420px)', maxWidth: '100%' }}
-            value={searchTerm}
-            onChange={(e) => {
-              onSearchChange(e.target.value);
-            }}
-            placeholder="Filter reference, merchant, reason..."
-          />
-        </div>
-      </div>
-
-      <div
         role="toolbar"
         aria-label="Bulk Triage and Audit Export"
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '0.5rem',
-          padding: '0.5rem 0.75rem',
-          border: '1px solid var(--diq-border)',
-          borderRadius: 8,
-          backgroundColor: 'var(--diq-surface)',
-          fontSize: '0.78125rem',
-        }}
+        className="diq-toolbar"
+        style={{ justifyContent: 'space-between', fontSize: '0.78125rem' }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <span className="diq-pill" style={{ fontWeight: 600 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            flexWrap: 'wrap',
+            flex: '1 1 360px',
+            minWidth: 0,
+          }}
+        >
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+            <label
+              htmlFor="queue-status-filter"
+              style={{ fontSize: '0.75rem', fontWeight: 600, whiteSpace: 'nowrap' }}
+            >
+              Filter by Status
+            </label>
+            <select
+              id="queue-status-filter"
+              className="diq-select"
+              style={{ width: 'auto', minWidth: 155, padding: '0.32rem 0.55rem' }}
+              value={stateFilter}
+              onChange={(e) => {
+                onStateFilterChange(e.target.value as 'ALL' | DisputeState);
+              }}
+            >
+              {QUEUE_FILTER_OPTIONS.map((st) => (
+                <option key={st} value={st}>
+                  {st === 'ALL' ? 'All Statuses' : STATUS_META[st].label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem',
+              flex: '1 1 200px',
+              minWidth: 0,
+            }}
+          >
+            <label
+              htmlFor="queue-search"
+              style={{ fontSize: '0.75rem', fontWeight: 600, whiteSpace: 'nowrap' }}
+            >
+              Search Queue
+            </label>
+            <input
+              id="queue-search"
+              type="search"
+              className="diq-input"
+              style={{
+                width: '100%',
+                maxWidth: 320,
+                padding: '0.32rem 0.55rem',
+              }}
+              value={searchTerm}
+              onChange={(e) => {
+                onSearchChange(e.target.value);
+              }}
+              placeholder="Reference, merchant, reason..."
+            />
+          </div>
+
+          <span
+            className={selectedVisibleIds.length > 0 ? 'diq-pill diq-pill-accent' : 'diq-pill'}
+            style={{ fontWeight: 600, whiteSpace: 'nowrap' }}
+          >
             {String(selectedVisibleIds.length)} selected
           </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
           <button
             type="button"
-            className="diq-btn-primary"
+            className="diq-btn-primary diq-btn-sm"
             disabled={selectedVisibleIds.length === 0 || isBulkTransitioning}
             onClick={() => {
               onBulkAdvanceToAwaitingReview?.(selectedVisibleIds);
               setSelectedIds(new Set());
-            }}
-            style={{
-              padding: '0.3rem 0.65rem',
-              fontSize: '0.75rem',
-              cursor:
-                selectedVisibleIds.length === 0 || isBulkTransitioning ? 'not-allowed' : 'pointer',
-              opacity: selectedVisibleIds.length === 0 || isBulkTransitioning ? 0.6 : 1,
             }}
           >
             {isBulkTransitioning ? 'Advancing Selected...' : 'Advance Selected to Awaiting Review'}
@@ -457,8 +455,7 @@ export function TriageQueueView({
           {selectedVisibleIds.length > 0 ? (
             <button
               type="button"
-              className="diq-btn"
-              style={{ padding: '0.28rem 0.55rem', fontSize: '0.75rem' }}
+              className="diq-btn diq-btn-sm"
               onClick={() => {
                 setSelectedIds(new Set());
               }}
@@ -466,27 +463,23 @@ export function TriageQueueView({
               Clear Selection
             </button>
           ) : null}
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
           <button
             type="button"
-            className="diq-btn"
+            className="diq-btn diq-btn-sm"
             disabled={sortedDisputes.length === 0}
             onClick={() => {
               handleExport('csv');
             }}
-            style={{ padding: '0.3rem 0.65rem', fontSize: '0.75rem' }}
           >
             Export CSV
           </button>
           <button
             type="button"
-            className="diq-btn"
+            className="diq-btn diq-btn-sm"
             disabled={sortedDisputes.length === 0}
             onClick={() => {
               handleExport('json');
             }}
-            style={{ padding: '0.3rem 0.65rem', fontSize: '0.75rem' }}
           >
             Export JSON
           </button>
@@ -495,10 +488,10 @@ export function TriageQueueView({
 
       <div className="diq-card diq-table-card">
         <div ref={scrollBoxRef} className="diq-table-scroll" onScroll={handleTableScroll}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84375rem' }}>
+          <table className="diq-table">
             <thead>
-              <tr style={{ borderBottom: '1px solid var(--diq-border)', textAlign: 'left' }}>
-                <th scope="col" style={{ padding: '0.6rem 0.5rem', width: '2.25rem' }}>
+              <tr>
+                <th scope="col" style={{ padding: '0.55rem 0.5rem', width: '2.25rem' }}>
                   <input
                     ref={selectAllRef}
                     type="checkbox"
@@ -508,20 +501,10 @@ export function TriageQueueView({
                     onChange={toggleSelectAllVisible}
                   />
                 </th>
-                <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
-                  Reference
-                </th>
-                <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
-                  Merchant
-                </th>
-                <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
-                  Reason Code
-                </th>
-                <th
-                  scope="col"
-                  aria-sort={amountAriaSort}
-                  style={{ padding: '0.6rem 0.75rem', textAlign: 'right' }}
-                >
+                <th scope="col">Reference</th>
+                <th scope="col">Merchant</th>
+                <th scope="col">Reason Code</th>
+                <th scope="col" aria-sort={amountAriaSort} style={{ textAlign: 'right' }}>
                   <button
                     type="button"
                     className="diq-sort-btn"
@@ -538,7 +521,7 @@ export function TriageQueueView({
                     </span>
                   </button>
                 </th>
-                <th scope="col" aria-sort={deadlineAriaSort} style={{ padding: '0.6rem 0.75rem' }}>
+                <th scope="col" aria-sort={deadlineAriaSort}>
                   <button type="button" className="diq-sort-btn" onClick={toggleDeadlineSort}>
                     Deadline{' '}
                     <span aria-hidden="true">
@@ -550,12 +533,8 @@ export function TriageQueueView({
                     </span>
                   </button>
                 </th>
-                <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
-                  Status
-                </th>
-                <th scope="col" style={{ padding: '0.6rem 0.75rem' }}>
-                  Action
-                </th>
+                <th scope="col">Status</th>
+                <th scope="col">Action</th>
               </tr>
             </thead>
             <tbody>
@@ -565,14 +544,8 @@ export function TriageQueueView({
                 const isSelected = selectedDispute?.id === item.id;
                 const isChecked = selectedIds.has(item.id);
                 return (
-                  <tr
-                    key={item.id}
-                    style={{
-                      borderBottom: '1px solid var(--diq-border)',
-                      backgroundColor: isSelected ? 'rgba(37, 99, 235, 0.08)' : 'transparent',
-                    }}
-                  >
-                    <td style={{ padding: '0.6rem 0.5rem' }}>
+                  <tr key={item.id} data-selected={isSelected ? 'true' : 'false'}>
+                    <td style={{ padding: '0.55rem 0.5rem' }}>
                       <input
                         type="checkbox"
                         aria-label={`Select ${item.externalReference}`}
@@ -582,7 +555,7 @@ export function TriageQueueView({
                         }}
                       />
                     </td>
-                    <td style={{ padding: '0.6rem 0.75rem', fontFamily: 'monospace' }}>
+                    <td className="diq-mono" style={{ whiteSpace: 'nowrap' }}>
                       <button
                         type="button"
                         onClick={() => {
@@ -602,25 +575,29 @@ export function TriageQueueView({
                         {item.externalReference}
                       </button>
                     </td>
-                    <td style={{ padding: '0.6rem 0.75rem' }}>{item.merchantName}</td>
-                    <td style={{ padding: '0.6rem 0.75rem', color: 'var(--diq-muted)' }}>
-                      {item.reasonCode}
-                    </td>
                     <td
                       style={{
-                        padding: '0.6rem 0.75rem',
-                        textAlign: 'right',
-                        fontVariantNumeric: 'tabular-nums',
+                        maxWidth: 220,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
                       }}
+                      title={item.merchantName}
                     >
+                      {item.merchantName}
+                    </td>
+                    <td style={{ color: 'var(--diq-muted)', whiteSpace: 'nowrap' }}>
+                      {item.reasonCode}
+                    </td>
+                    <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
                       {formatCurrency(item.amountCents, item.currency)}
                     </td>
-                    <td style={{ padding: '0.6rem 0.75rem', fontVariantNumeric: 'tabular-nums' }}>
+                    <td style={{ fontVariantNumeric: 'tabular-nums' }}>
                       <div
                         style={{
                           display: 'inline-flex',
                           alignItems: 'center',
-                          gap: '0.45rem',
+                          gap: '0.4rem',
                           flexWrap: 'wrap',
                         }}
                       >
@@ -634,16 +611,16 @@ export function TriageQueueView({
                         </span>
                       </div>
                     </td>
-                    <td style={{ padding: '0.6rem 0.75rem' }}>
+                    <td>
                       <span className="diq-pill" style={{ whiteSpace: 'nowrap' }}>
                         <span aria-hidden="true">{meta.symbol}</span> {meta.label}
                       </span>
                     </td>
-                    <td style={{ padding: '0.6rem 0.75rem' }}>
+                    <td>
                       <button
                         type="button"
-                        className="diq-btn"
-                        style={{ padding: '0.25rem 0.6rem', fontSize: '0.75rem' }}
+                        className="diq-btn diq-btn-sm"
+                        style={{ whiteSpace: 'nowrap' }}
                         onClick={() => {
                           onSelectCase(item.id);
                           onNavigateSection('ai-triage');
@@ -659,7 +636,7 @@ export function TriageQueueView({
                 <tr>
                   <td
                     colSpan={8}
-                    style={{ padding: '1rem', textAlign: 'center', color: 'var(--diq-muted)' }}
+                    style={{ padding: '1.25rem', textAlign: 'center', color: 'var(--diq-muted)' }}
                   >
                     No disputes match the active filter.
                   </td>
@@ -692,34 +669,57 @@ export function TriageQueueView({
             flexWrap: 'wrap',
             justifyContent: 'space-between',
             alignItems: 'center',
-            gap: '0.875rem',
+            gap: '0.75rem',
+            padding: '0.75rem 1rem',
           }}
         >
-          <div>
+          <div style={{ minWidth: 0, flex: '1 1 280px' }}>
             <div
               style={{
                 display: 'flex',
                 flexWrap: 'wrap',
                 alignItems: 'center',
                 gap: '0.5rem',
-                fontSize: '0.875rem',
+                fontSize: '0.84375rem',
                 fontWeight: 600,
               }}
             >
-              <span>
+              <span
+                style={{
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
                 Selected Case: {selectedDispute.externalReference} · {selectedDispute.merchantName}{' '}
                 ({formatCurrency(selectedDispute.amountCents, selectedDispute.currency)})
               </span>
-              <span className="diq-pill">Current State: {selectedDispute.state}</span>
+              <span className="diq-pill diq-pill-accent">
+                Current State: {selectedDispute.state}
+              </span>
             </div>
-            <p style={{ margin: '0.25rem 0 0', fontSize: '0.8125rem', color: 'var(--diq-muted)' }}>
+            <p
+              style={{
+                margin: '0.2rem 0 0',
+                fontSize: '0.78125rem',
+                color: 'var(--diq-muted)',
+                maxWidth: 'var(--diq-prose-max)',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                display: '-webkit-box',
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: 'vertical',
+              }}
+              title={selectedDispute.cardholderClaim}
+            >
               Cardholder Claim: &ldquo;{selectedDispute.cardholderClaim}&rdquo;
             </p>
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
             <button
               type="button"
-              className="diq-btn"
+              className="diq-btn diq-btn-sm"
               onClick={() => {
                 onNavigateSection('evidence-idp');
               }}
@@ -728,7 +728,7 @@ export function TriageQueueView({
             </button>
             <button
               type="button"
-              className="diq-btn"
+              className="diq-btn diq-btn-sm"
               onClick={() => {
                 onNavigateSection('events-dlq');
               }}
@@ -737,7 +737,7 @@ export function TriageQueueView({
             </button>
             <button
               type="button"
-              className="diq-btn-primary"
+              className="diq-btn-primary diq-btn-sm"
               onClick={() => {
                 onNavigateSection('ai-triage');
               }}

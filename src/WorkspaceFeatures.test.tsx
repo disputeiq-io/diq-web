@@ -8,9 +8,16 @@ import { EvidenceIdpView } from './components/EvidenceIdpView';
 import { PolicyRagAndAiView } from './components/PolicyRagAndAiView';
 import { SidebarNav } from './components/SidebarNav';
 import { TriageQueueView } from './components/TriageQueueView';
+import { ViewErrorBoundary } from './components/ViewErrorBoundary';
 import { INITIAL_DISPUTES, TENANT_SESSIONS } from './data/seedDisputes';
 import type { DisputeCase, EvidenceDocument } from './types/dispute';
 import { clearStoredOidcToken, getStoredOidcToken, savePkceSession } from './utils/oidcAuth';
+
+const indexCssModules = import.meta.glob<string>('./index.css', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
 
 function resolveFetchUrl(input: unknown): string {
   if (typeof input === 'string') {
@@ -730,6 +737,153 @@ describe('P0/P1 workspace features (DIQ-435, DIQ-436)', () => {
       await waitFor(() => {
         expect(document.activeElement).toBe(focusedSearch);
       });
+    });
+  });
+
+  describe('DIQ-460 — UI craft shell, mobile drawer, and semantic classes', () => {
+    it('supports collapsible mobile drawer toggle, nav-first DOM order, and inline SVG lock icon in SidebarNav', () => {
+      const onSelectSection = vi.fn();
+      const { container } = render(
+        <SidebarNav
+          serviceName="DisputeIQ"
+          activeSection="queue"
+          activeSession={
+            TENANT_SESSIONS[0] ?? {
+              tenantId: '11111111-1111-1111-1111-111111111111',
+              tenantName: 'Issuer Alpha',
+              analystEmail: 'analyst.alpha@issuer-alpha.example',
+              role: 'DISPUTE_ANALYST',
+            }
+          }
+          tenantSessions={TENANT_SESSIONS}
+          tenantDisputes={INITIAL_DISPUTES.slice(0, 2)}
+          selectedDispute={INITIAL_DISPUTES[0]}
+          backendMode="local-seed"
+          sseStatus="local-only"
+          livePushCount={0}
+          evidenceCount={1}
+          dlqCount={0}
+          knowledgeCount={5}
+          onSelectSection={onSelectSection}
+          onSelectTenant={vi.fn()}
+          onSelectCase={vi.fn()}
+        />,
+      );
+
+      const toggleBtn = screen.getByRole('button', { name: /Toggle workspace navigation/i });
+      expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+      const controlsId = toggleBtn.getAttribute('aria-controls');
+      expect(controlsId).toBeTruthy();
+      const sidebar = container.querySelector('aside.diq-sidebar');
+      expect(sidebar).toHaveAttribute('data-drawer-open', 'false');
+
+      fireEvent.click(toggleBtn);
+      expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+      expect(sidebar).toHaveAttribute('data-drawer-open', 'true');
+
+      // Clicking a navigation item closes the mobile drawer
+      fireEvent.click(screen.getByRole('button', { name: /File Dispute/i }));
+      expect(onSelectSection).toHaveBeenCalledWith('file-dispute');
+      expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+      expect(sidebar).toHaveAttribute('data-drawer-open', 'false');
+
+      // Primary Workspace Navigation appears BEFORE Tenant/Role/Theme/Case controls in DOM order
+      const nav = screen.getByRole('navigation', { name: 'Primary Workspace Navigation' });
+      const tenantSelect = screen.getByLabelText('Active Tenant');
+      expect(
+        Boolean(nav.compareDocumentPosition(tenantSelect) & Node.DOCUMENT_POSITION_FOLLOWING),
+      ).toBe(true);
+
+      // Lock indicator uses crisp inline SVG icon with aria-hidden="true", not emoji
+      const statusBadge = screen.getByRole('status');
+      expect(statusBadge.textContent).not.toContain('🔒');
+      const lockSvg = statusBadge.querySelector('svg[aria-hidden="true"]');
+      expect(lockSvg).not.toBeNull();
+    });
+
+    it('renders CaseLifecycleStepper with semantic classes and no inline rgba or hardcoded white styles', () => {
+      const respondedCase = makeDispute({ state: 'RESPONDED' });
+      const { container } = render(
+        <CaseLifecycleStepper
+          dispute={respondedCase}
+          isAdvancing={false}
+          canSettleOutcome={true}
+          onAdvanceToAwaitingReview={vi.fn()}
+          onTransitionState={vi.fn()}
+        />,
+      );
+
+      const stepper = screen.getByRole('region', { name: 'Case Lifecycle Stepper' });
+      expect(stepper).toHaveClass('diq-stepper');
+      expect(screen.getByRole('button', { name: 'Mark WON' })).toHaveClass(
+        'diq-btn',
+        'diq-btn-sm',
+        'diq-btn-success-outline',
+      );
+      expect(screen.getByRole('button', { name: 'Mark LOST' })).toHaveClass(
+        'diq-btn',
+        'diq-btn-sm',
+        'diq-btn-danger-outline',
+      );
+      expect(screen.getByText('Current State: RESPONDED')).toHaveClass(
+        'diq-pill',
+        'diq-pill-accent',
+      );
+      expect(
+        container.querySelector('.diq-stepper-stage[data-stage-state="active"]'),
+      ).not.toBeNull();
+      expect(container.innerHTML).not.toMatch(/rgba\(|#ffffff/i);
+    });
+
+    it('renders ViewErrorBoundary with semantic danger banner classes and no hardcoded error hex values', () => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      function Boom(): never {
+        throw new Error('Synthetic view crash');
+      }
+
+      const { container } = render(
+        <ViewErrorBoundary resetKey="test">
+          <Boom />
+        </ViewErrorBoundary>,
+      );
+
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveClass('diq-banner', 'diq-banner-danger');
+      expect(screen.getByRole('button', { name: 'Retry View' })).toHaveClass(
+        'diq-btn',
+        'diq-btn-sm',
+        'diq-btn-danger-outline',
+      );
+      expect(container.innerHTML).not.toMatch(/#991b1b|#b91c1c|rgba\(/i);
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('uses semantic success banner classes for transitionNotice in App', () => {
+      render(<App />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'NET-ALPHA-9045' }));
+      fireEvent.click(screen.getByRole('button', { name: /AI Triage & Copilot/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Advance to Awaiting Review' }));
+
+      const notice = screen.getByText(/Case NET-ALPHA-9045/i).closest('[aria-live="polite"]');
+      expect(notice).toHaveClass('diq-banner', 'diq-banner-success');
+      expect(notice?.outerHTML).not.toMatch(/rgba\(/i);
+    });
+
+    it('unsticks .diq-queue-footer and compacts .diq-kpi-grid to 2 columns below 960px', () => {
+      const indexCss = indexCssModules['./index.css'] ?? '';
+      const normalizedCss = indexCss.replace(/\r\n/g, '\n');
+      expect(normalizedCss).toContain('@media (max-width: 959px)');
+      const mobileBlockMatch = /@media \(max-width: 959px\) \{([\s\S]*?)\n\}/.exec(normalizedCss);
+      expect(mobileBlockMatch).not.toBeNull();
+      const mobileBlock = mobileBlockMatch?.[1] ?? '';
+
+      expect(mobileBlock).toMatch(
+        /\.diq-queue-footer\s*\{[^}]*position:\s*static;[^}]*box-shadow:\s*none;/,
+      );
+      expect(mobileBlock).toMatch(
+        /\.diq-kpi-grid(?!-)[^{]*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/,
+      );
     });
   });
 });

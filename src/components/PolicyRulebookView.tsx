@@ -80,21 +80,16 @@ export function PolicyRulebookView({
   }
 
   return (
-    <section aria-labelledby="rulebook-heading" style={{ display: 'grid', gap: '1rem' }}>
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '0.75rem',
-        }}
-      >
+    <section aria-labelledby="rulebook-heading" className="diq-page">
+      <div className="diq-page-header">
         <div>
           <h2 id="rulebook-heading" style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}>
             Policy Rulebook &amp; Hybrid RAG Knowledge Base ({knowledgeChunks.length})
           </h2>
-          <p style={{ margin: '0.2rem 0 0', fontSize: '0.8125rem', color: 'var(--diq-muted)' }}>
+          <p
+            className="diq-prose"
+            style={{ margin: '0.2rem 0 0', fontSize: '0.8125rem', color: 'var(--diq-muted)' }}
+          >
             Tenant-isolated pgvector cosine + BM25 Reciprocal Rank Fusion (RRF) search across card
             network playbooks.
           </p>
@@ -115,7 +110,7 @@ export function PolicyRulebookView({
       {isIngestOpen ? (
         <form
           onSubmit={handleIngestSubmit}
-          className="diq-card"
+          className="diq-card diq-form-max"
           style={{ display: 'grid', gap: '0.65rem' }}
         >
           <h3 style={{ fontSize: '0.9375rem', fontWeight: 600, margin: 0 }}>
@@ -123,16 +118,13 @@ export function PolicyRulebookView({
           </h3>
           <div className="diq-grid-2">
             <div>
-              <label
-                htmlFor="new-rule-code"
-                style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
-              >
+              <label htmlFor="new-rule-code" className="diq-field-label">
                 Rule Code
               </label>
               <input
                 id="new-rule-code"
                 type="text"
-                className="diq-input"
+                className="diq-input diq-mono"
                 value={newRuleCode}
                 onChange={(e) => {
                   setNewRuleCode(e.target.value);
@@ -140,16 +132,13 @@ export function PolicyRulebookView({
               />
             </div>
             <div>
-              <label
-                htmlFor="new-rule-reason"
-                style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
-              >
+              <label htmlFor="new-rule-reason" className="diq-field-label">
                 Reason Code
               </label>
               <input
                 id="new-rule-reason"
                 type="text"
-                className="diq-input"
+                className="diq-input diq-mono"
                 value={newReasonCode}
                 onChange={(e) => {
                   setNewReasonCode(e.target.value);
@@ -158,10 +147,7 @@ export function PolicyRulebookView({
             </div>
           </div>
           <div>
-            <label
-              htmlFor="new-rule-title"
-              style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
-            >
+            <label htmlFor="new-rule-title" className="diq-field-label">
               Policy Title
             </label>
             <input
@@ -175,10 +161,7 @@ export function PolicyRulebookView({
             />
           </div>
           <div>
-            <label
-              htmlFor="new-rule-content"
-              style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
-            >
+            <label htmlFor="new-rule-content" className="diq-field-label">
               Policy Content
             </label>
             <textarea
@@ -199,13 +182,13 @@ export function PolicyRulebookView({
         </form>
       ) : null}
 
-      <div className="diq-card" style={{ display: 'grid', gap: '0.75rem' }}>
+      <div className="diq-card diq-form-max" style={{ display: 'grid', gap: '0.7rem' }}>
         <div
           style={{
             display: 'flex',
             flexWrap: 'wrap',
             alignItems: 'center',
-            gap: '0.5rem',
+            gap: '0.4rem',
           }}
         >
           <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--diq-muted)' }}>
@@ -215,8 +198,8 @@ export function PolicyRulebookView({
             <button
               key={sq.label}
               type="button"
-              className="diq-btn"
-              style={{ padding: '0.25rem 0.55rem', fontSize: '0.75rem', fontWeight: 500 }}
+              className="diq-btn diq-btn-sm"
+              style={{ fontWeight: 500 }}
               onClick={() => {
                 setSearchQuery(sq.query);
                 setReasonFilter(sq.reasonCode);
@@ -237,11 +220,8 @@ export function PolicyRulebookView({
             alignItems: 'end',
           }}
         >
-          <div style={{ flex: '2 1 280px' }}>
-            <label
-              htmlFor="rag-search-input"
-              style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
-            >
+          <div style={{ flex: '2 1 260px', minWidth: 0 }}>
+            <label htmlFor="rag-search-input" className="diq-field-label">
               Hybrid Retrieval Query
             </label>
             <input
@@ -255,16 +235,13 @@ export function PolicyRulebookView({
             />
           </div>
 
-          <div style={{ flex: '1 1 200px' }}>
-            <label
-              htmlFor="rag-reason-filter"
-              style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
-            >
+          <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+            <label htmlFor="rag-reason-filter" className="diq-field-label">
               Reason Code Filter
             </label>
             <select
               id="rag-reason-filter"
-              className="diq-select"
+              className="diq-select diq-select-mono"
               value={reasonFilter}
               onChange={(e) => {
                 setReasonFilter(e.target.value);
@@ -285,40 +262,67 @@ export function PolicyRulebookView({
         </form>
       </div>
 
-      <div className="diq-rulebook-grid">
-        {knowledgeChunks.map((chunk) => (
-          <article key={chunk.id} className="diq-card" style={{ padding: '0.8rem 0.95rem' }}>
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '0.5rem',
-              }}
-            >
-              <strong style={{ fontSize: '0.875rem' }}>
-                [{chunk.ruleCode}] {chunk.title}
-              </strong>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                <span className="diq-pill">{chunk.reasonCode}</span>
-                {typeof chunk.rrfScore === 'number' ? (
-                  <span className="diq-pill">RRF: {chunk.rrfScore.toFixed(4)}</span>
-                ) : null}
+      {knowledgeChunks.length === 0 ? (
+        <div className="diq-empty-state">
+          <strong style={{ color: 'var(--diq-text)', fontSize: '0.9375rem' }}>
+            No policy rules matched your query
+          </strong>
+          <p className="diq-prose" style={{ margin: 0 }}>
+            Try broadening your retrieval terms, clearing the reason code filter, or ingesting a
+            tenant-specific playbook rule.
+          </p>
+          <button
+            type="button"
+            className="diq-btn diq-btn-sm"
+            onClick={() => {
+              setReasonFilter('');
+              onSearchKnowledge('', '');
+            }}
+          >
+            Reset Rulebook Filter
+          </button>
+        </div>
+      ) : (
+        <div className="diq-rulebook-grid">
+          {knowledgeChunks.map((chunk) => (
+            <article key={chunk.id} className="diq-card" style={{ padding: '0.8rem 0.95rem' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                }}
+              >
+                <strong style={{ fontSize: '0.875rem' }}>
+                  [{chunk.ruleCode}] {chunk.title}
+                </strong>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                  <span className="diq-pill diq-mono">{chunk.reasonCode}</span>
+                  {typeof chunk.rrfScore === 'number' ? (
+                    <span className="diq-pill diq-pill-accent">
+                      RRF: {chunk.rrfScore.toFixed(4)}
+                    </span>
+                  ) : null}
+                </div>
               </div>
-            </div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--diq-muted)', marginTop: 4 }}>
-              {chunk.headingPath} · {chunk.sourceType}
-            </div>
-            <details className="diq-disclosure" style={{ marginTop: '0.5rem' }}>
-              <summary>View Rule Text</summary>
-              <p style={{ margin: '0.45rem 0 0', fontSize: '0.8125rem', lineHeight: 1.5 }}>
-                {chunk.content}
-              </p>
-            </details>
-          </article>
-        ))}
-      </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--diq-muted)', marginTop: 4 }}>
+                {chunk.headingPath} · {chunk.sourceType}
+              </div>
+              <details className="diq-disclosure" style={{ marginTop: '0.5rem' }}>
+                <summary>View Rule Text</summary>
+                <p
+                  className="diq-prose"
+                  style={{ margin: '0.45rem 0 0', fontSize: '0.8125rem', lineHeight: 1.5 }}
+                >
+                  {chunk.content}
+                </p>
+              </details>
+            </article>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

@@ -28,6 +28,15 @@ const FAILURE_PRESETS: readonly { readonly label: string; readonly reason: strin
   { label: 'Avro Schema Poison Pill', reason: 'Apicurio Avro payload schema evolution mismatch' },
 ];
 
+function formatPayloadPreview(payloadJson: string): string {
+  try {
+    const parsed: unknown = JSON.parse(payloadJson);
+    return JSON.stringify(parsed, null, 2);
+  } catch {
+    return payloadJson;
+  }
+}
+
 export function EventBackboneView({
   selectedDispute,
   outboxEvents,
@@ -46,48 +55,43 @@ export function EventBackboneView({
 
   if (selectedDispute === undefined) {
     return (
-      <section aria-labelledby="events-empty-heading">
-        <h2 id="events-empty-heading" style={{ fontSize: '1.125rem', fontWeight: 600 }}>
+      <section aria-labelledby="events-empty-heading" className="diq-page">
+        <h2 id="events-empty-heading" style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}>
           Outbox, Inbox Timeline &amp; DLQ Replay
         </h2>
-        <p style={{ color: 'var(--diq-muted)' }}>
+        <div className="diq-empty-state">
           Select a dispute case in the sidebar to inspect its transactional outbox and consumer
           inbox timeline.
-        </p>
+        </div>
       </section>
     );
   }
 
+  const ssePillClass =
+    sseStatus === 'connected'
+      ? 'diq-pill diq-pill-success'
+      : sseStatus === 'connecting'
+        ? 'diq-pill diq-pill-warning'
+        : 'diq-pill';
+
   return (
-    <section aria-labelledby="timeline-heading" style={{ display: 'grid', gap: '0.875rem' }}>
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '0.75rem',
-        }}
-      >
+    <section aria-labelledby="timeline-heading" className="diq-page">
+      <div className="diq-page-header">
         <div>
           <h2 id="timeline-heading" style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}>
             Events &amp; DLQ — {selectedDispute.externalReference}
           </h2>
-          <p style={{ margin: '0.2rem 0 0', fontSize: '0.8125rem', color: 'var(--diq-muted)' }}>
+          <p
+            className="diq-prose"
+            style={{ margin: '0.2rem 0 0', fontSize: '0.8125rem', color: 'var(--diq-muted)' }}
+          >
             Transactional Outbox guarantees atomic emission; Consumer Inbox deduplicates DLQ
             replays.
           </p>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
-          <span
-            className="diq-pill"
-            style={{
-              borderColor: sseStatus === 'connected' ? '#15803d' : 'var(--diq-border)',
-              color: sseStatus === 'connected' ? '#15803d' : 'var(--diq-muted)',
-              fontWeight: 600,
-            }}
-          >
+          <span className={ssePillClass}>
             {sseStatus === 'connected'
               ? `Live SSE: Connected (${String(livePushCount)} pushed)`
               : sseStatus === 'connecting'
@@ -148,9 +152,9 @@ export function EventBackboneView({
             Notification Stream ({timelineEvents.length})
           </h3>
           {timelineEvents.length === 0 ? (
-            <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--diq-muted)' }}>
+            <div className="diq-empty-state">
               No timeline notifications ingested for this case yet.
-            </p>
+            </div>
           ) : (
             <ul style={{ margin: 0, paddingLeft: '1.125rem', fontSize: '0.8125rem' }}>
               {timelineEvents.map((ev) => (
@@ -164,22 +168,68 @@ export function EventBackboneView({
       ) : null}
 
       {activeTab === 'outbox' ? (
-        <div className="diq-card">
-          <h3 style={{ fontSize: '0.9375rem', fontWeight: 600, margin: '0 0 0.65rem' }}>
+        <div className="diq-card" style={{ display: 'grid', gap: '0.65rem' }}>
+          <h3 style={{ fontSize: '0.9375rem', fontWeight: 600, margin: 0 }}>
             Transactional Outbox ({outboxEvents.length})
           </h3>
           {outboxEvents.length === 0 ? (
-            <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--diq-muted)' }}>
+            <div className="diq-empty-state">
               No transactional outbox rows recorded for this case yet.
-            </p>
+            </div>
           ) : (
-            <ul style={{ margin: 0, paddingLeft: '1.125rem', fontSize: '0.8125rem' }}>
+            <ul
+              style={{
+                margin: 0,
+                padding: 0,
+                listStyle: 'none',
+                display: 'grid',
+                gap: '0.6rem',
+                fontSize: '0.8125rem',
+              }}
+            >
               {outboxEvents.map((ev) => (
-                <li key={ev.eventId} style={{ marginBottom: '0.4rem' }}>
-                  <code>{ev.topic}</code> ({ev.status}) ·{' '}
-                  <span style={{ color: 'var(--diq-muted)', fontFamily: 'monospace' }}>
-                    {ev.payloadJson}
-                  </span>
+                <li
+                  key={ev.eventId}
+                  style={{
+                    border: '1px solid var(--diq-border)',
+                    borderRadius: 'var(--diq-radius-sm)',
+                    padding: '0.6rem 0.75rem',
+                    backgroundColor: 'var(--diq-bg)',
+                    display: 'grid',
+                    gap: '0.4rem',
+                    minWidth: 0,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                    }}
+                  >
+                    <code style={{ overflowWrap: 'anywhere' }}>{ev.topic}</code>
+                    <span className="diq-pill">{ev.status}</span>
+                  </div>
+                  <pre
+                    className="diq-event-payload diq-mono"
+                    style={{
+                      margin: 0,
+                      padding: '0.5rem 0.65rem',
+                      borderRadius: 'var(--diq-radius-sm)',
+                      border: '1px solid var(--diq-border)',
+                      backgroundColor: 'var(--diq-surface-subtle)',
+                      color: 'var(--diq-muted)',
+                      fontSize: '0.75rem',
+                      lineHeight: 1.45,
+                      whiteSpace: 'pre-wrap',
+                      overflowWrap: 'anywhere',
+                      overflowX: 'auto',
+                      maxHeight: '10rem',
+                    }}
+                  >
+                    {formatPayloadPreview(ev.payloadJson)}
+                  </pre>
                 </li>
               ))}
             </ul>
@@ -202,13 +252,13 @@ export function EventBackboneView({
               Dead Letter Queue ({dlqItems.length})
             </h3>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
-              <label htmlFor="dlq-failure-preset" style={{ fontSize: '0.75rem', fontWeight: 600 }}>
+              <label htmlFor="dlq-failure-preset" className="diq-field-label" style={{ margin: 0 }}>
                 Simulate Failure
               </label>
               <select
                 id="dlq-failure-preset"
                 className="diq-select"
-                style={{ width: 'auto', minWidth: 210 }}
+                style={{ width: 'auto', minWidth: 210, maxWidth: '100%' }}
                 value={failureReason}
                 onChange={(e) => {
                   setFailureReason(e.target.value);
@@ -233,30 +283,35 @@ export function EventBackboneView({
           </div>
 
           {dlqItems.length === 0 ? (
-            <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--diq-muted)' }}>
-              No dead-lettered events for active tenant. Click <strong>Simulate DLQ Failure</strong>{' '}
-              to test poison-pill routing and deterministic replay.
-            </p>
+            <div className="diq-empty-state">
+              <span>
+                No dead-lettered events for active tenant. Click{' '}
+                <strong>Simulate DLQ Failure</strong> to test poison-pill routing and deterministic
+                replay.
+              </span>
+            </div>
           ) : (
             <div style={{ display: 'grid', gap: '0.625rem' }}>
               {dlqItems.map((item) => (
                 <div
                   key={item.dlqId}
+                  className="diq-dlq-row"
                   style={{
                     border: '1px solid var(--diq-border)',
-                    borderRadius: 6,
-                    padding: '0.65rem',
+                    borderRadius: 'var(--diq-radius-sm)',
+                    padding: '0.65rem 0.75rem',
                     fontSize: '0.8125rem',
                     backgroundColor: 'var(--diq-bg)',
                     display: 'flex',
+                    flexWrap: 'wrap',
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     gap: '0.65rem',
                   }}
                 >
-                  <div>
+                  <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                     <div>
-                      <code>{item.dlqTopic}</code>
+                      <code style={{ overflowWrap: 'anywhere' }}>{item.dlqTopic}</code>
                     </div>
                     <div style={{ color: 'var(--diq-muted)', marginTop: 2 }}>
                       {item.failureReason} (Replays: {item.replayCount})
@@ -265,7 +320,7 @@ export function EventBackboneView({
                   <button
                     type="button"
                     className="diq-btn-primary"
-                    style={{ whiteSpace: 'nowrap' }}
+                    style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                     onClick={() => {
                       onReplayDlq(item.dlqId);
                     }}

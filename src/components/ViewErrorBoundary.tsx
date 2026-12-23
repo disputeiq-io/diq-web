@@ -32,34 +32,17 @@ export class ViewErrorBoundary extends Component<ViewErrorBoundaryProps, ViewErr
   override render(): ReactNode {
     if (this.state.errorMessage !== null) {
       return (
-        <section
-          role="alert"
-          style={{
-            border: '1px solid #b91c1c',
-            borderRadius: 8,
-            backgroundColor: 'rgba(185, 28, 28, 0.08)',
-            padding: '1rem',
-            display: 'grid',
-            gap: '0.625rem',
-            fontSize: '0.875rem',
-          }}
-        >
-          <strong style={{ color: '#991b1b' }}>View Render Error</strong>
-          <p style={{ margin: 0, color: '#991b1b' }}>{this.state.errorMessage}</p>
+        <section role="alert" className="diq-banner diq-banner-danger diq-banner-stack">
+          <strong>View Render Error</strong>
+          <p className="diq-prose" style={{ margin: 0 }}>
+            {this.state.errorMessage}
+          </p>
           <div>
             <button
               type="button"
+              className="diq-btn diq-btn-sm diq-btn-danger-outline"
               onClick={() => {
                 this.setState({ errorMessage: null });
-              }}
-              style={{
-                padding: '0.35rem 0.75rem',
-                borderRadius: 6,
-                border: '1px solid #b91c1c',
-                backgroundColor: 'transparent',
-                color: '#991b1b',
-                fontWeight: 600,
-                cursor: 'pointer',
               }}
             >
               Retry View
