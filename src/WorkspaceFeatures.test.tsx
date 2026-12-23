@@ -13,6 +13,12 @@ import { INITIAL_DISPUTES, TENANT_SESSIONS } from './data/seedDisputes';
 import type { DisputeCase, EvidenceDocument } from './types/dispute';
 import { clearStoredOidcToken, getStoredOidcToken, savePkceSession } from './utils/oidcAuth';
 
+const indexCssModules = import.meta.glob<string>('./index.css', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
+
 function resolveFetchUrl(input: unknown): string {
   if (typeof input === 'string') {
     return input;
@@ -862,6 +868,22 @@ describe('P0/P1 workspace features (DIQ-435, DIQ-436)', () => {
       const notice = screen.getByText(/Case NET-ALPHA-9045/i).closest('[aria-live="polite"]');
       expect(notice).toHaveClass('diq-banner', 'diq-banner-success');
       expect(notice?.outerHTML).not.toMatch(/rgba\(/i);
+    });
+
+    it('unsticks .diq-queue-footer and compacts .diq-kpi-grid to 2 columns below 960px', () => {
+      const indexCss = indexCssModules['./index.css'] ?? '';
+      const normalizedCss = indexCss.replace(/\r\n/g, '\n');
+      expect(normalizedCss).toContain('@media (max-width: 959px)');
+      const mobileBlockMatch = /@media \(max-width: 959px\) \{([\s\S]*?)\n\}/.exec(normalizedCss);
+      expect(mobileBlockMatch).not.toBeNull();
+      const mobileBlock = mobileBlockMatch?.[1] ?? '';
+
+      expect(mobileBlock).toMatch(
+        /\.diq-queue-footer\s*\{[^}]*position:\s*static;[^}]*box-shadow:\s*none;/,
+      );
+      expect(mobileBlock).toMatch(
+        /\.diq-kpi-grid(?!-)[^{]*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/,
+      );
     });
   });
 });

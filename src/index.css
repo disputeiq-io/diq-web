@@ -1217,6 +1217,12 @@ textarea.diq-input {
     max-height: 55vh;
   }
 
+  .diq-queue-footer {
+    position: static;
+    box-shadow: none;
+  }
+
+  .diq-kpi-grid,
   .diq-kpi-grid-5 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
