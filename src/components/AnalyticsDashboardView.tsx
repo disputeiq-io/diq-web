@@ -37,6 +37,24 @@ function formatPercent(ratio: number): string {
   return `${(ratio * 100).toFixed(1)}%`;
 }
 
+function getStateBarTone(stateName: DisputeState): 'success' | 'warning' | 'danger' | undefined {
+  switch (stateName) {
+    case 'WON':
+      return 'success';
+    case 'LOST':
+    case 'EXPIRED':
+      return 'danger';
+    case 'AWAITING_REVIEW':
+    case 'ACCEPTED_LIABILITY':
+      return 'warning';
+    case 'FILED':
+    case 'EVIDENCE_COLLECTION':
+    case 'AI_TRIAGE':
+    case 'RESPONDED':
+      return undefined;
+  }
+}
+
 export function AnalyticsDashboardView({
   tenantName,
   disputeAnalytics,
@@ -50,12 +68,15 @@ export function AnalyticsDashboardView({
   const tokenUsageRatio = Math.min(1, tokensUsed / tokenBudget);
   const tokenUsagePercent = Math.round(tokenUsageRatio * 1000) / 10;
 
-  const tokenBarColor =
+  const tokenBarTone =
+    tokenUsageRatio >= 0.9 ? 'danger' : tokenUsageRatio >= 0.7 ? 'warning' : 'success';
+
+  const tokenPillClass =
     tokenUsageRatio >= 0.9
-      ? 'var(--diq-danger)'
+      ? 'diq-pill diq-pill-danger'
       : tokenUsageRatio >= 0.7
-        ? 'var(--diq-warning)'
-        : 'var(--diq-success)';
+        ? 'diq-pill diq-pill-warning'
+        : 'diq-pill diq-pill-success';
 
   const recoveryColor =
     disputeAnalytics.wonCases + disputeAnalytics.lostCases === 0
@@ -79,21 +100,16 @@ export function AnalyticsDashboardView({
   );
 
   return (
-    <section aria-labelledby="analytics-heading" style={{ display: 'grid', gap: '1rem' }}>
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '0.75rem',
-        }}
-      >
+    <section aria-labelledby="analytics-heading" className="diq-page">
+      <div className="diq-page-header">
         <div>
           <h2 id="analytics-heading" style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}>
             Analytics &amp; Recovery — {tenantName}
           </h2>
-          <p style={{ margin: '0.2rem 0 0', fontSize: '0.8125rem', color: 'var(--diq-muted)' }}>
+          <p
+            className="diq-prose"
+            style={{ margin: '0.2rem 0 0', fontSize: '0.8125rem', color: 'var(--diq-muted)' }}
+          >
             Tenant-scoped dispute recovery KPIs, AI groundedness &amp; edit telemetry, SLA urgency,
             and monthly LLM token budget.
           </p>
@@ -112,7 +128,7 @@ export function AnalyticsDashboardView({
         ) : null}
       </div>
 
-      <div className="diq-kpi-grid">
+      <div className="diq-kpi-grid-5">
         <div className="diq-card" style={{ padding: '0.75rem 0.9rem' }}>
           <div style={{ fontSize: '0.75rem', color: 'var(--diq-muted)' }}>Win / Recovery Rate</div>
           <div
@@ -226,14 +242,7 @@ export function AnalyticsDashboardView({
               {String(tenantQuota.requestsPerMinute)} rpm
             </p>
           </div>
-          <span
-            className="diq-pill"
-            style={{
-              borderColor: tokenBarColor,
-              color: tokenBarColor,
-              fontWeight: 600,
-            }}
-          >
+          <span className={tokenPillClass}>
             {tokensUsed.toLocaleString()} / {tenantQuota.monthlyTokenBudget.toLocaleString()} tokens
             ({String(tokenUsagePercent)}%)
           </span>
@@ -245,22 +254,13 @@ export function AnalyticsDashboardView({
           aria-valuemin={0}
           aria-valuemax={tenantQuota.monthlyTokenBudget}
           aria-valuenow={Math.min(tokensUsed, tenantQuota.monthlyTokenBudget)}
-          style={{
-            width: '100%',
-            height: 12,
-            borderRadius: 999,
-            backgroundColor: 'var(--diq-bg)',
-            border: '1px solid var(--diq-border)',
-            overflow: 'hidden',
-          }}
+          className="diq-prop-bar-track"
+          style={{ height: '0.75rem' }}
         >
           <div
-            style={{
-              width: `${String(Math.min(100, tokenUsageRatio * 100))}%`,
-              height: '100%',
-              backgroundColor: tokenBarColor,
-              transition: 'width 180ms ease',
-            }}
+            className="diq-prop-bar-fill"
+            data-tone={tokenBarTone}
+            style={{ width: `${String(Math.min(100, tokenUsageRatio * 100))}%` }}
           />
         </div>
       </div>
@@ -269,115 +269,74 @@ export function AnalyticsDashboardView({
         <div className="diq-card" style={{ display: 'grid', gap: '0.65rem' }}>
           <h3 style={{ fontSize: '0.9375rem', fontWeight: 600, margin: 0 }}>SLA Urgency Summary</h3>
           <div style={{ display: 'grid', gap: '0.5rem' }}>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '0.55rem 0.75rem',
-                borderRadius: 6,
-                border: '1px solid var(--diq-danger)',
-                color: 'var(--diq-danger)',
-                fontSize: '0.84375rem',
-                fontWeight: 600,
-              }}
-            >
-              <span>Overdue Open Cases</span>
-              <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+            <div className="diq-banner diq-banner-danger" style={{ marginBottom: 0 }}>
+              <span style={{ fontWeight: 600 }}>Overdue Open Cases</span>
+              <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>
                 {String(disputeAnalytics.overdueOpenCases)}
               </span>
             </div>
 
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '0.55rem 0.75rem',
-                borderRadius: 6,
-                border: '1px solid var(--diq-warning)',
-                color: 'var(--diq-warning)',
-                fontSize: '0.84375rem',
-                fontWeight: 600,
-              }}
-            >
-              <span>Due Within 24h</span>
-              <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+            <div className="diq-banner diq-banner-warning" style={{ marginBottom: 0 }}>
+              <span style={{ fontWeight: 600 }}>Due Within 24h</span>
+              <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>
                 {String(disputeAnalytics.dueWithin24hCases)}
               </span>
             </div>
 
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '0.55rem 0.75rem',
-                borderRadius: 6,
-                border: '1px solid var(--diq-success)',
-                color: 'var(--diq-success)',
-                fontSize: '0.84375rem',
-                fontWeight: 600,
-              }}
-            >
-              <span>On Track Open Cases</span>
-              <span style={{ fontVariantNumeric: 'tabular-nums' }}>{String(onTrackOpenCases)}</span>
+            <div className="diq-banner diq-banner-success" style={{ marginBottom: 0 }}>
+              <span style={{ fontWeight: 600 }}>On Track Open Cases</span>
+              <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>
+                {String(onTrackOpenCases)}
+              </span>
             </div>
           </div>
         </div>
 
         <div className="diq-card" style={{ display: 'grid', gap: '0.65rem' }}>
           <h3 style={{ fontSize: '0.9375rem', fontWeight: 600, margin: 0 }}>State Breakdown</h3>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8125rem' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--diq-border)', textAlign: 'left' }}>
-                  <th scope="col" style={{ padding: '0.45rem 0.5rem' }}>
-                    Dispute State
-                  </th>
-                  <th scope="col" style={{ padding: '0.45rem 0.5rem', textAlign: 'right' }}>
-                    Count
-                  </th>
-                  <th scope="col" style={{ padding: '0.45rem 0.5rem', textAlign: 'right' }}>
-                    Share
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {ORDERED_STATES.map((stateName) => {
-                  const count = disputeAnalytics.stateCounts[stateName] ?? 0;
-                  const share =
-                    disputeAnalytics.totalCases > 0 ? count / disputeAnalytics.totalCases : 0;
-                  return (
-                    <tr key={stateName} style={{ borderBottom: '1px solid var(--diq-border)' }}>
-                      <td style={{ padding: '0.45rem 0.5rem', fontFamily: 'monospace' }}>
-                        {stateName}
-                      </td>
-                      <td
-                        style={{
-                          padding: '0.45rem 0.5rem',
-                          textAlign: 'right',
-                          fontVariantNumeric: 'tabular-nums',
-                          fontWeight: count > 0 ? 600 : 400,
-                        }}
-                      >
-                        {String(count)}
-                      </td>
-                      <td
-                        style={{
-                          padding: '0.45rem 0.5rem',
-                          textAlign: 'right',
-                          fontVariantNumeric: 'tabular-nums',
-                          color: 'var(--diq-muted)',
-                        }}
-                      >
-                        {formatPercent(share)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div style={{ display: 'grid', gap: '0.55rem' }}>
+            {ORDERED_STATES.map((stateName) => {
+              const count = disputeAnalytics.stateCounts[stateName] ?? 0;
+              const share =
+                disputeAnalytics.totalCases > 0 ? count / disputeAnalytics.totalCases : 0;
+              const pct = Math.min(100, Math.round(share * 1000) / 10);
+              const tone = getStateBarTone(stateName);
+              return (
+                <div key={stateName} className="diq-prop-bar">
+                  <span
+                    className="diq-mono"
+                    style={{
+                      fontSize: '0.75rem',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                    title={stateName}
+                  >
+                    {stateName}
+                  </span>
+                  <div className="diq-prop-bar-track" aria-hidden="true">
+                    <div
+                      className="diq-prop-bar-fill"
+                      data-tone={tone}
+                      style={{ width: `${String(pct)}%` }}
+                    />
+                  </div>
+                  <span
+                    style={{
+                      fontVariantNumeric: 'tabular-nums',
+                      textAlign: 'right',
+                      fontSize: '0.75rem',
+                      whiteSpace: 'nowrap',
+                      color: count > 0 ? 'var(--diq-text)' : 'var(--diq-muted)',
+                      fontWeight: count > 0 ? 600 : 400,
+                    }}
+                  >
+                    {String(count)} ({formatPercent(share)})
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
