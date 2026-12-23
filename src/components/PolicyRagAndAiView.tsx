@@ -143,17 +143,9 @@ export function PolicyRagAndAiView({
   }
 
   return (
-    <section aria-labelledby="ai-triage-heading" style={{ display: 'grid', gap: '0.875rem' }}>
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '0.75rem',
-        }}
-      >
-        <div>
+    <section aria-labelledby="ai-triage-heading" className="diq-page">
+      <div className="diq-page-header" style={{ alignItems: 'center' }}>
+        <div style={{ minWidth: 0 }}>
           <h2 id="ai-triage-heading" style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}>
             AI Triage &amp; Copilot
             {selectedDispute ? ` — ${selectedDispute.externalReference}` : ''}
@@ -202,22 +194,26 @@ export function PolicyRagAndAiView({
       </div>
 
       {activeTab === 'triage' ? (
-        <div className="diq-card" style={{ display: 'grid', gap: '0.875rem' }}>
-          {selectedDispute !== undefined ? (
-            <EvidenceChecklistCard
-              reasonCode={selectedDispute.reasonCode}
-              evidenceDocs={evidenceDocs}
-            />
-          ) : null}
+        <div className="diq-page">
           {activeRecommendation === undefined ? (
-            <p style={{ margin: 0, fontSize: '0.84375rem', color: 'var(--diq-muted)' }}>
-              Click <strong>Run LangGraph4j Triage</strong> above to execute the 6-node stateful
-              dispute evaluation graph and generate a grounded representment response.
-            </p>
+            <div style={{ display: 'grid', gap: '0.875rem' }}>
+              {selectedDispute !== undefined ? (
+                <EvidenceChecklistCard
+                  reasonCode={selectedDispute.reasonCode}
+                  evidenceDocs={evidenceDocs}
+                />
+              ) : null}
+              <p className="diq-empty-state" style={{ margin: 0 }}>
+                <span>
+                  Click <strong>Run LangGraph4j Triage</strong> above to execute the 6-node stateful
+                  dispute evaluation graph and generate a grounded representment response.
+                </span>
+              </p>
+            </div>
           ) : (
             <>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
-                <span className="diq-pill" style={{ fontWeight: 600 }}>
+                <span className="diq-pill diq-pill-accent">
                   Decision: {activeRecommendation.decision}
                 </span>
                 <span className="diq-pill">
@@ -226,19 +222,18 @@ export function PolicyRagAndAiView({
                 <span className="diq-pill">
                   Groundedness: {(activeRecommendation.groundednessScore * 100).toFixed(0)}%
                 </span>
-                <span className="diq-pill">Prompt: {activeRecommendation.promptVersion}</span>
+                <span className="diq-pill diq-mono">
+                  Prompt: {activeRecommendation.promptVersion}
+                </span>
               </div>
 
               <div className="diq-triage-layout">
                 <div style={{ display: 'grid', gap: '0.875rem', minWidth: 0 }}>
                   <div
+                    className="diq-card"
                     style={{
-                      border: '1px solid var(--diq-border)',
-                      borderRadius: 6,
-                      backgroundColor: 'var(--diq-bg)',
-                      padding: '0.75rem',
                       display: 'grid',
-                      gap: '0.5rem',
+                      gap: '0.625rem',
                       fontSize: '0.8125rem',
                     }}
                   >
@@ -255,12 +250,8 @@ export function PolicyRagAndAiView({
                         Grounded Representment Package (Editable Before Approval)
                       </label>
                       <span
-                        className="diq-pill"
-                        style={{
-                          borderColor: isDraftEdited ? '#d97706' : 'var(--diq-border)',
-                          color: isDraftEdited ? '#b45309' : 'var(--diq-muted)',
-                          fontWeight: 600,
-                        }}
+                        className={isDraftEdited ? 'diq-pill diq-pill-warning' : 'diq-pill'}
+                        style={{ fontWeight: 600 }}
                       >
                         {isDraftEdited
                           ? 'Edited by Analyst (Diff Captured)'
@@ -270,7 +261,7 @@ export function PolicyRagAndAiView({
 
                     <textarea
                       id="representment-draft-editor"
-                      rows={7}
+                      rows={8}
                       className="diq-input"
                       value={editedDraft}
                       readOnly={isPostReview}
@@ -278,7 +269,7 @@ export function PolicyRagAndAiView({
                       onChange={(e) => {
                         setEditedDraft(e.target.value);
                       }}
-                      style={{ lineHeight: 1.5, minHeight: 'clamp(140px, 22vh, 320px)' }}
+                      style={{ lineHeight: 1.5, minHeight: 'clamp(160px, 26vh, 360px)' }}
                     />
 
                     <div
@@ -299,7 +290,8 @@ export function PolicyRagAndAiView({
                         {!isPostReview ? (
                           <>
                             {' '}
-                            · Tip: <kbd>Ctrl+Enter</kbd> / <kbd>Cmd+Enter</kbd> to approve
+                            · Tip: <kbd className="diq-kbd">Ctrl+Enter</kbd> /{' '}
+                            <kbd className="diq-kbd">Cmd+Enter</kbd> to approve
                           </>
                         ) : null}
                       </span>
@@ -307,8 +299,7 @@ export function PolicyRagAndAiView({
                         {isDraftEdited && !isPostReview ? (
                           <button
                             type="button"
-                            className="diq-btn"
-                            style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem' }}
+                            className="diq-btn diq-btn-sm"
                             onClick={() => {
                               setEditedDraft(originalDraft);
                             }}
@@ -320,16 +311,14 @@ export function PolicyRagAndAiView({
                           <>
                             <button
                               type="button"
-                              className="diq-btn"
-                              style={{ padding: '0.2rem 0.55rem', fontSize: '0.75rem' }}
+                              className="diq-btn diq-btn-sm"
                               onClick={handleDownloadNetworkJson}
                             >
                               Download Network JSON
                             </button>
                             <button
                               type="button"
-                              className="diq-btn"
-                              style={{ padding: '0.2rem 0.55rem', fontSize: '0.75rem' }}
+                              className="diq-btn diq-btn-sm"
                               onClick={handleDownloadPdfPacket}
                             >
                               Download PDF Packet
@@ -338,215 +327,180 @@ export function PolicyRagAndAiView({
                         ) : null}
                       </div>
                     </div>
-                  </div>
 
-                  {selectedDispute ? (
-                    <div style={{ display: 'grid', gap: '0.625rem' }}>
-                      {isPreReview ? (
-                        <div
-                          style={{
-                            border: '1px solid #d97706',
-                            borderRadius: 6,
-                            backgroundColor: 'rgba(217, 119, 6, 0.08)',
-                            padding: '0.625rem 0.75rem',
-                            display: 'flex',
-                            flexWrap: 'wrap',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: '0.5rem',
-                            fontSize: '0.78125rem',
-                          }}
-                        >
-                          <span>
-                            Case is currently in <strong>{selectedDispute.state}</strong>. It must
-                            reach <code>AWAITING_REVIEW</code> before human approval or liability
-                            acceptance.
-                          </span>
-                          <button
-                            type="button"
-                            disabled={isAdvancingCase}
-                            onClick={() => {
-                              onAdvanceToAwaitingReview(selectedDispute.id);
-                            }}
-                            style={{
-                              padding: '0.35rem 0.65rem',
-                              borderRadius: 6,
-                              border: 'none',
-                              backgroundColor: '#b45309',
-                              color: '#ffffff',
-                              fontSize: '0.75rem',
-                              fontWeight: 600,
-                              cursor: isAdvancingCase ? 'wait' : 'pointer',
-                            }}
-                          >
-                            {isAdvancingCase ? 'Advancing...' : 'Advance Case to Awaiting Review'}
-                          </button>
-                        </div>
-                      ) : null}
-
-                      {isPostReview ? (
-                        <div
-                          style={{
-                            border: '1px solid var(--diq-success)',
-                            borderRadius: 6,
-                            backgroundColor: 'rgba(21, 128, 61, 0.08)',
-                            padding: '0.55rem 0.75rem',
-                            fontSize: '0.8125rem',
-                            fontWeight: 600,
-                            display: 'flex',
-                            flexWrap: 'wrap',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: '0.5rem',
-                          }}
-                        >
-                          <span>Human Review Complete — Case State: {selectedDispute.state}</span>
-                          {analystFeedback?.recommendationId !==
-                            activeRecommendation.recommendationId &&
-                          onPromoteReviewToRulebook !== undefined &&
-                          editedDraft.trim().length > 0 ? (
+                    {selectedDispute ? (
+                      <div
+                        style={{
+                          display: 'grid',
+                          gap: '0.625rem',
+                          paddingTop: '0.625rem',
+                          borderTop: '1px solid var(--diq-border)',
+                        }}
+                      >
+                        {isPreReview ? (
+                          <div className="diq-banner diq-banner-warning" style={{ margin: 0 }}>
+                            <span style={{ flex: '1 1 240px' }}>
+                              Case is currently in <strong>{selectedDispute.state}</strong>. It must
+                              reach <code>AWAITING_REVIEW</code> before human approval or liability
+                              acceptance.
+                            </span>
                             <button
                               type="button"
-                              className="diq-btn"
-                              style={{ padding: '0.25rem 0.6rem', fontSize: '0.75rem' }}
-                              disabled={promotedRecommendationIds.has(
-                                activeRecommendation.recommendationId,
-                              )}
+                              className="diq-btn diq-btn-warning diq-btn-sm"
+                              disabled={isAdvancingCase}
                               onClick={() => {
-                                onPromoteReviewToRulebook(
-                                  selectedDispute,
-                                  activeRecommendation,
+                                onAdvanceToAwaitingReview(selectedDispute.id);
+                              }}
+                              style={{ cursor: isAdvancingCase ? 'wait' : 'pointer' }}
+                            >
+                              {isAdvancingCase ? 'Advancing...' : 'Advance Case to Awaiting Review'}
+                            </button>
+                          </div>
+                        ) : null}
+
+                        {isPostReview ? (
+                          <div
+                            className="diq-banner diq-banner-success"
+                            style={{ margin: 0, fontWeight: 600 }}
+                          >
+                            <span>Human Review Complete — Case State: {selectedDispute.state}</span>
+                            {analystFeedback?.recommendationId !==
+                              activeRecommendation.recommendationId &&
+                            onPromoteReviewToRulebook !== undefined &&
+                            editedDraft.trim().length > 0 ? (
+                              <button
+                                type="button"
+                                className="diq-btn diq-btn-sm"
+                                disabled={promotedRecommendationIds.has(
+                                  activeRecommendation.recommendationId,
+                                )}
+                                onClick={() => {
+                                  onPromoteReviewToRulebook(
+                                    selectedDispute,
+                                    activeRecommendation,
+                                    editedDraft,
+                                  );
+                                  setPromotedRecommendationIds((prev) => {
+                                    const next = new Set(prev);
+                                    next.add(activeRecommendation.recommendationId);
+                                    return next;
+                                  });
+                                }}
+                              >
+                                {promotedRecommendationIds.has(
+                                  activeRecommendation.recommendationId,
+                                )
+                                  ? 'Promoted to Rulebook'
+                                  : 'Promote Review to Rulebook'}
+                              </button>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                            <button
+                              type="button"
+                              className="diq-btn-primary"
+                              disabled={!canSubmitReview || editedDraft.trim().length === 0}
+                              onClick={() => {
+                                onSubmitHumanDecision(
+                                  selectedDispute.id,
+                                  activeRecommendation.recommendationId,
+                                  'RESPONDED',
+                                  activeRecommendation.representmentDraft,
                                   editedDraft,
                                 );
-                                setPromotedRecommendationIds((prev) => {
-                                  const next = new Set(prev);
-                                  next.add(activeRecommendation.recommendationId);
-                                  return next;
-                                });
                               }}
                             >
-                              {promotedRecommendationIds.has(activeRecommendation.recommendationId)
-                                ? 'Promoted to Rulebook'
-                                : 'Promote Review to Rulebook'}
+                              Approve &amp; Submit Representment
                             </button>
-                          ) : null}
-                        </div>
-                      ) : (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-                          <button
-                            type="button"
-                            disabled={!canSubmitReview || editedDraft.trim().length === 0}
-                            onClick={() => {
-                              onSubmitHumanDecision(
-                                selectedDispute.id,
-                                activeRecommendation.recommendationId,
-                                'RESPONDED',
-                                activeRecommendation.representmentDraft,
-                                editedDraft,
-                              );
-                            }}
-                            style={{
-                              padding: '0.45rem 0.75rem',
-                              borderRadius: 6,
-                              border: 'none',
-                              backgroundColor: canSubmitReview ? 'var(--diq-accent)' : '#94a3b8',
-                              color: '#ffffff',
-                              fontSize: '0.8125rem',
-                              fontWeight: 500,
-                              cursor:
-                                canSubmitReview && editedDraft.trim().length > 0
-                                  ? 'pointer'
-                                  : 'not-allowed',
-                              opacity: canSubmitReview && editedDraft.trim().length > 0 ? 1 : 0.7,
-                            }}
-                          >
-                            Approve &amp; Submit Representment
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!canSubmitReview}
-                            onClick={() => {
-                              onSubmitHumanDecision(
-                                selectedDispute.id,
-                                activeRecommendation.recommendationId,
-                                'ACCEPTED_LIABILITY',
-                                activeRecommendation.representmentDraft,
-                                editedDraft,
-                              );
-                            }}
-                            className="diq-btn"
-                            style={{
-                              cursor: canSubmitReview ? 'pointer' : 'not-allowed',
-                              opacity: canSubmitReview ? 1 : 0.6,
-                            }}
-                          >
-                            Accept Liability
-                          </button>
-                        </div>
-                      )}
-
-                      {analystFeedback?.recommendationId ===
-                      activeRecommendation.recommendationId ? (
-                        <div
-                          style={{
-                            border: '1px solid var(--diq-border)',
-                            borderRadius: 6,
-                            padding: '0.55rem 0.75rem',
-                            backgroundColor: 'var(--diq-bg)',
-                            fontSize: '0.78125rem',
-                            display: 'flex',
-                            flexWrap: 'wrap',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: '0.5rem',
-                          }}
-                        >
-                          <div>
-                            <strong>Analyst Decision &amp; Feedback Audit:</strong>{' '}
-                            <code>{analystFeedback.action}</code> →{' '}
-                            <code>{analystFeedback.targetState}</code> · Draft Edited:{' '}
-                            {analystFeedback.wasEdited ? 'Yes' : 'No'} (
-                            {analystFeedback.charDelta >= 0
-                              ? `+${String(analystFeedback.charDelta)}`
-                              : String(analystFeedback.charDelta)}{' '}
-                            chars)
-                            {analystFeedback.reviewerId
-                              ? ` · Reviewer: ${analystFeedback.reviewerId}`
-                              : null}
-                          </div>
-                          {onPromoteReviewToRulebook !== undefined ? (
                             <button
                               type="button"
                               className="diq-btn"
-                              style={{ padding: '0.25rem 0.6rem', fontSize: '0.75rem' }}
-                              disabled={promotedRecommendationIds.has(
-                                activeRecommendation.recommendationId,
-                              )}
+                              disabled={!canSubmitReview}
                               onClick={() => {
-                                onPromoteReviewToRulebook(
-                                  selectedDispute,
-                                  activeRecommendation,
-                                  analystFeedback.finalDraft,
+                                onSubmitHumanDecision(
+                                  selectedDispute.id,
+                                  activeRecommendation.recommendationId,
+                                  'ACCEPTED_LIABILITY',
+                                  activeRecommendation.representmentDraft,
+                                  editedDraft,
                                 );
-                                setPromotedRecommendationIds((prev) => {
-                                  const next = new Set(prev);
-                                  next.add(activeRecommendation.recommendationId);
-                                  return next;
-                                });
                               }}
                             >
-                              {promotedRecommendationIds.has(activeRecommendation.recommendationId)
-                                ? 'Promoted to Rulebook'
-                                : 'Promote Review to Rulebook'}
+                              Accept Liability
                             </button>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
+                          </div>
+                        )}
+
+                        {analystFeedback?.recommendationId ===
+                        activeRecommendation.recommendationId ? (
+                          <div
+                            style={{
+                              paddingTop: '0.55rem',
+                              borderTop: '1px solid var(--diq-border)',
+                              fontSize: '0.78125rem',
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: '0.5rem',
+                            }}
+                          >
+                            <div>
+                              <strong>Analyst Decision &amp; Feedback Audit:</strong>{' '}
+                              <code>{analystFeedback.action}</code> →{' '}
+                              <code>{analystFeedback.targetState}</code> · Draft Edited:{' '}
+                              {analystFeedback.wasEdited ? 'Yes' : 'No'} (
+                              {analystFeedback.charDelta >= 0
+                                ? `+${String(analystFeedback.charDelta)}`
+                                : String(analystFeedback.charDelta)}{' '}
+                              chars)
+                              {analystFeedback.reviewerId
+                                ? ` · Reviewer: ${analystFeedback.reviewerId}`
+                                : null}
+                            </div>
+                            {onPromoteReviewToRulebook !== undefined ? (
+                              <button
+                                type="button"
+                                className="diq-btn diq-btn-sm"
+                                disabled={promotedRecommendationIds.has(
+                                  activeRecommendation.recommendationId,
+                                )}
+                                onClick={() => {
+                                  onPromoteReviewToRulebook(
+                                    selectedDispute,
+                                    activeRecommendation,
+                                    analystFeedback.finalDraft,
+                                  );
+                                  setPromotedRecommendationIds((prev) => {
+                                    const next = new Set(prev);
+                                    next.add(activeRecommendation.recommendationId);
+                                    return next;
+                                  });
+                                }}
+                              >
+                                {promotedRecommendationIds.has(
+                                  activeRecommendation.recommendationId,
+                                )
+                                  ? 'Promoted to Rulebook'
+                                  : 'Promote Review to Rulebook'}
+                              </button>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
 
-                <div style={{ display: 'grid', gap: '0.5rem', minWidth: 0 }}>
+                <div style={{ display: 'grid', gap: '0.625rem', minWidth: 0 }}>
+                  {selectedDispute !== undefined ? (
+                    <EvidenceChecklistCard
+                      reasonCode={selectedDispute.reasonCode}
+                      evidenceDocs={evidenceDocs}
+                    />
+                  ) : null}
+
                   <details className="diq-disclosure">
                     <summary>Policy Citations ({activeRecommendation.citations.length})</summary>
                     <ul

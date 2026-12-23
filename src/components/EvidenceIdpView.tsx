@@ -209,17 +209,9 @@ export function EvidenceIdpView({
   }
 
   return (
-    <section aria-labelledby="idp-heading" style={{ display: 'grid', gap: '1rem' }}>
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '0.75rem',
-        }}
-      >
-        <div>
+    <section aria-labelledby="idp-heading" className="diq-page">
+      <div className="diq-page-header" style={{ alignItems: 'center' }}>
+        <div style={{ minWidth: 0 }}>
           <h2 id="idp-heading" style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}>
             Evidence IDP &amp; Redaction Lab — {selectedDispute.externalReference}
           </h2>
@@ -250,10 +242,7 @@ export function EvidenceIdpView({
           style={{ display: 'grid', gap: '0.75rem' }}
         >
           <div>
-            <label
-              htmlFor="evidence-preset-select"
-              style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
-            >
+            <label htmlFor="evidence-preset-select" className="diq-field-label">
               Load Sample Document
             </label>
             <select
@@ -275,10 +264,7 @@ export function EvidenceIdpView({
 
           <div className="diq-grid-2">
             <div>
-              <label
-                htmlFor="doc-type"
-                style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
-              >
+              <label htmlFor="doc-type" className="diq-field-label">
                 Document Type
               </label>
               <select
@@ -297,10 +283,7 @@ export function EvidenceIdpView({
               </select>
             </div>
             <div>
-              <label
-                htmlFor="doc-filename"
-                style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
-              >
+              <label htmlFor="doc-filename" className="diq-field-label">
                 File Name
               </label>
               <input
@@ -316,10 +299,7 @@ export function EvidenceIdpView({
           </div>
 
           <div>
-            <label
-              htmlFor="doc-raw-text"
-              style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
-            >
+            <label htmlFor="doc-raw-text" className="diq-field-label">
               Raw Receipt / Evidence Text (PAN/PII Masked Before Storage)
             </label>
             <textarea
@@ -337,7 +317,8 @@ export function EvidenceIdpView({
           <div style={{ display: 'grid', gap: '0.4rem' }}>
             <label
               htmlFor="evidence-file-upload"
-              style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600 }}
+              className="diq-field-label"
+              style={{ marginBottom: 0 }}
             >
               Upload Evidence File (.txt, .csv, .json, .md, .pdf)
             </label>
@@ -345,9 +326,9 @@ export function EvidenceIdpView({
               ref={fileInputRef}
               id="evidence-file-upload"
               type="file"
+              className="diq-sr-only"
               accept=".txt,.csv,.json,.md,.pdf"
               disabled={isUploadingFile}
-              style={{ width: '100%' }}
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
@@ -395,7 +376,7 @@ export function EvidenceIdpView({
           </button>
         </form>
 
-        <div style={{ display: 'grid', gap: '0.625rem' }}>
+        <div style={{ display: 'grid', gap: '0.625rem', minWidth: 0 }}>
           <EvidenceChecklistCard
             reasonCode={selectedDispute.reasonCode}
             evidenceDocs={evidenceDocs}
@@ -404,12 +385,11 @@ export function EvidenceIdpView({
             Redacted Evidence Vault ({evidenceDocs.length})
           </h3>
           {evidenceDocs.length === 0 ? (
-            <p
-              className="diq-card"
-              style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--diq-muted)' }}
-            >
-              No evidence extracted for {selectedDispute.externalReference} yet. Load a sample
-              document and click <strong>Extract &amp; Redact Evidence</strong>.
+            <p className="diq-empty-state" style={{ margin: 0 }}>
+              <span>
+                No evidence extracted for {selectedDispute.externalReference} yet. Load a sample
+                document and click <strong>Extract &amp; Redact Evidence</strong>.
+              </span>
             </p>
           ) : (
             evidenceDocs.map((doc) => (
@@ -451,11 +431,14 @@ export function EvidenceIdpView({
                   <pre
                     style={{
                       margin: '0.45rem 0 0',
-                      padding: '0.5rem',
+                      padding: '0.55rem 0.65rem',
                       borderRadius: 6,
-                      backgroundColor: 'var(--diq-surface)',
+                      border: '1px solid var(--diq-border)',
+                      backgroundColor: 'var(--diq-surface-subtle)',
                       whiteSpace: 'pre-wrap',
-                      fontFamily: 'monospace',
+                      overflowX: 'auto',
+                      overflowWrap: 'anywhere',
+                      fontFamily: 'var(--diq-font-mono)',
                       fontSize: '0.75rem',
                     }}
                   >

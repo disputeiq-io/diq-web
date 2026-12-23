@@ -25,14 +25,7 @@ export function EvidenceChecklistCard({ reasonCode, evidenceDocs }: EvidenceChec
         }}
       >
         <strong style={{ fontSize: '0.84375rem' }}>{summary.ruleTitle}</strong>
-        <span
-          className="diq-pill"
-          style={{
-            borderColor: summary.isComplete ? 'var(--diq-success)' : 'var(--diq-border)',
-            color: summary.isComplete ? 'var(--diq-success)' : 'var(--diq-muted)',
-            fontWeight: 600,
-          }}
-        >
+        <span className={summary.isComplete ? 'diq-pill diq-pill-success' : 'diq-pill'}>
           <span aria-hidden="true">{summary.isComplete ? '✓' : '○'}</span> {summary.completedCount}{' '}
           / {summary.totalCount} Complete
         </span>
@@ -44,11 +37,10 @@ export function EvidenceChecklistCard({ reasonCode, evidenceDocs }: EvidenceChec
           margin: 0,
           padding: 0,
           display: 'grid',
-          gap: '0.35rem',
           fontSize: '0.78125rem',
         }}
       >
-        {summary.items.map((item) => (
+        {summary.items.map((item, idx) => (
           <li
             key={item.id}
             style={{
@@ -57,10 +49,8 @@ export function EvidenceChecklistCard({ reasonCode, evidenceDocs }: EvidenceChec
               justifyContent: 'space-between',
               alignItems: 'center',
               gap: '0.5rem',
-              padding: '0.35rem 0.5rem',
-              borderRadius: 6,
-              border: '1px solid var(--diq-border)',
-              backgroundColor: 'var(--diq-bg)',
+              padding: '0.4rem 0',
+              borderTop: idx === 0 ? 'none' : '1px solid var(--diq-border)',
             }}
           >
             <span>
@@ -76,7 +66,10 @@ export function EvidenceChecklistCard({ reasonCode, evidenceDocs }: EvidenceChec
               </span>
               {item.label}
             </span>
-            <span style={{ fontSize: '0.71875rem', color: 'var(--diq-muted)' }}>
+            <span
+              className="diq-mono"
+              style={{ fontSize: '0.71875rem', color: 'var(--diq-muted)' }}
+            >
               {item.requiredTypes.join(' / ')}
             </span>
           </li>

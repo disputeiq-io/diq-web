@@ -8,6 +8,21 @@ export interface FileDisputeViewProps {
   readonly onCreateDispute: (request: CreateDisputeRequest) => void;
 }
 
+function formatAmountUsdPreview(rawCents: string): string | null {
+  const trimmed = rawCents.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return null;
+  }
+  const cents = Number.parseInt(trimmed, 10);
+  if (!Number.isFinite(cents) || cents <= 0) {
+    return null;
+  }
+  return `${new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+  }).format(cents / 100)} USD`;
+}
+
 export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeViewProps) {
   const [selectedPresetIdx, setSelectedPresetIdx] = useState('');
   const [externalReference, setExternalReference] = useState('');
@@ -17,6 +32,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
   const [merchantName, setMerchantName] = useState('');
   const [cardholderClaim, setCardholderClaim] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const amountUsdPreview = formatAmountUsdPreview(amountCentsInput);
 
   function handleApplyPreset(indexValue: string) {
     setSelectedPresetIdx(indexValue);
@@ -85,19 +101,21 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
   }
 
   return (
-    <section aria-labelledby="file-heading" style={{ display: 'grid', gap: '1rem' }}>
-      <div>
-        <h2 id="file-heading" style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}>
-          File Dispute — {tenantName}
-        </h2>
-        <p style={{ margin: '0.2rem 0 0', fontSize: '0.8125rem', color: 'var(--diq-muted)' }}>
-          Load a synthetic scenario from the selector below or enter custom chargeback intake
-          fields.
-        </p>
+    <section aria-labelledby="file-heading" className="diq-page">
+      <div className="diq-page-header">
+        <div>
+          <h2 id="file-heading" style={{ fontSize: '1.125rem', fontWeight: 600, margin: 0 }}>
+            File Dispute — {tenantName}
+          </h2>
+          <p style={{ margin: '0.2rem 0 0', fontSize: '0.8125rem', color: 'var(--diq-muted)' }}>
+            Load a synthetic scenario from the selector below or enter custom chargeback intake
+            fields.
+          </p>
+        </div>
       </div>
 
       <div
-        className="diq-card"
+        className="diq-card diq-form-max"
         style={{
           display: 'flex',
           flexWrap: 'wrap',
@@ -129,15 +147,12 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
 
       <form
         onSubmit={handleSubmit}
-        className="diq-card"
+        className="diq-card diq-form-max"
         style={{ display: 'grid', gap: '0.875rem' }}
       >
         <div className="diq-grid-2">
           <div>
-            <label
-              htmlFor="ext-ref"
-              style={{ display: 'block', fontSize: '0.8125rem', fontWeight: 600, marginBottom: 4 }}
-            >
+            <label htmlFor="ext-ref" className="diq-field-label">
               External Reference
             </label>
             <input
@@ -154,10 +169,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
           </div>
 
           <div>
-            <label
-              htmlFor="card-network"
-              style={{ display: 'block', fontSize: '0.8125rem', fontWeight: 600, marginBottom: 4 }}
-            >
+            <label htmlFor="card-network" className="diq-field-label">
               Card Network
             </label>
             <input
@@ -175,10 +187,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
 
         <div className="diq-grid-2">
           <div>
-            <label
-              htmlFor="reason-code"
-              style={{ display: 'block', fontSize: '0.8125rem', fontWeight: 600, marginBottom: 4 }}
-            >
+            <label htmlFor="reason-code" className="diq-field-label">
               Reason Code
             </label>
             <select
@@ -199,12 +208,28 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
           </div>
 
           <div>
-            <label
-              htmlFor="amount-cents"
-              style={{ display: 'block', fontSize: '0.8125rem', fontWeight: 600, marginBottom: 4 }}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'baseline',
+                gap: '0.5rem',
+                marginBottom: '0.25rem',
+              }}
             >
-              Amount (cents)
-            </label>
+              <label htmlFor="amount-cents" className="diq-field-label" style={{ marginBottom: 0 }}>
+                Amount (cents)
+              </label>
+              {amountUsdPreview ? (
+                <span
+                  aria-live="polite"
+                  className="diq-pill diq-pill-accent"
+                  style={{ padding: '0.05rem 0.45rem', fontSize: '0.71875rem' }}
+                >
+                  {amountUsdPreview}
+                </span>
+              ) : null}
+            </div>
             <input
               id="amount-cents"
               type="number"
@@ -220,10 +245,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
         </div>
 
         <div>
-          <label
-            htmlFor="merchant-name"
-            style={{ display: 'block', fontSize: '0.8125rem', fontWeight: 600, marginBottom: 4 }}
-          >
+          <label htmlFor="merchant-name" className="diq-field-label">
             Merchant Name
           </label>
           <input
@@ -240,10 +262,7 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
         </div>
 
         <div>
-          <label
-            htmlFor="claim-text"
-            style={{ display: 'block', fontSize: '0.8125rem', fontWeight: 600, marginBottom: 4 }}
-          >
+          <label htmlFor="claim-text" className="diq-field-label">
             Cardholder Claim
           </label>
           <textarea
@@ -260,7 +279,15 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
         </div>
 
         {formError ? (
-          <p role="alert" style={{ margin: 0, fontSize: '0.8125rem', color: '#b91c1c' }}>
+          <p
+            role="alert"
+            style={{
+              margin: 0,
+              fontSize: '0.8125rem',
+              color: 'var(--diq-danger)',
+              fontWeight: 500,
+            }}
+          >
             {formError}
           </p>
         ) : null}
@@ -278,7 +305,8 @@ export function FileDisputeView({ tenantName, onCreateDispute }: FileDisputeView
             Submit Dispute
           </button>
           <span style={{ fontSize: '0.75rem', color: 'var(--diq-muted)' }}>
-            Tip: Press <kbd>Ctrl+Enter</kbd> / <kbd>Cmd+Enter</kbd> to submit
+            Tip: Press <kbd className="diq-kbd">Ctrl+Enter</kbd> /{' '}
+            <kbd className="diq-kbd">Cmd+Enter</kbd> to submit
           </span>
         </div>
       </form>

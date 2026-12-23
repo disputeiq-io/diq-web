@@ -49,11 +49,8 @@ export function CaseCopilotPanel({
   return (
     <section
       aria-labelledby="case-copilot-heading"
+      className="diq-card"
       style={{
-        border: '1px solid var(--diq-border)',
-        borderRadius: 8,
-        backgroundColor: 'var(--diq-surface)',
-        padding: '1rem',
         display: 'grid',
         gap: '0.875rem',
       }}
@@ -80,17 +77,7 @@ export function CaseCopilotPanel({
           </p>
         </div>
         {isStreaming ? (
-          <span
-            aria-live="polite"
-            style={{
-              fontSize: '0.75rem',
-              padding: '0.15rem 0.55rem',
-              borderRadius: 999,
-              border: '1px solid var(--diq-accent)',
-              color: 'var(--diq-accent)',
-              fontWeight: 600,
-            }}
-          >
+          <span aria-live="polite" className="diq-pill diq-pill-accent">
             Streaming SSE...
           </span>
         ) : null}
@@ -103,18 +90,10 @@ export function CaseCopilotPanel({
               <button
                 key={qp.label}
                 type="button"
+                className="diq-btn diq-btn-sm"
                 disabled={isStreaming}
                 onClick={() => {
                   onSendQuestion(selectedDispute, qp.prompt);
-                }}
-                style={{
-                  padding: '0.25rem 0.55rem',
-                  fontSize: '0.75rem',
-                  borderRadius: 6,
-                  border: '1px solid var(--diq-border)',
-                  backgroundColor: 'var(--diq-bg)',
-                  color: 'var(--diq-text)',
-                  cursor: isStreaming ? 'not-allowed' : 'pointer',
                 }}
               >
                 {qp.label}
@@ -137,11 +116,11 @@ export function CaseCopilotPanel({
                     border:
                       msg.role === 'copilot'
                         ? '1px solid var(--diq-border)'
-                        : '1px solid rgba(37, 99, 235, 0.35)',
-                    borderRadius: 6,
+                        : '1px solid var(--diq-accent)',
+                    borderRadius: 'var(--diq-radius-sm)',
                     padding: '0.6rem 0.75rem',
                     backgroundColor:
-                      msg.role === 'copilot' ? 'var(--diq-surface)' : 'rgba(37, 99, 235, 0.08)',
+                      msg.role === 'copilot' ? 'var(--diq-surface)' : 'var(--diq-accent-soft)',
                     fontSize: '0.8125rem',
                   }}
                 >
@@ -163,13 +142,11 @@ export function CaseCopilotPanel({
                       {msg.citations.map((cit) => (
                         <span
                           key={cit.ruleCode}
+                          className="diq-pill diq-mono"
                           style={{
                             fontSize: '0.71875rem',
-                            padding: '0.1rem 0.45rem',
                             borderRadius: 4,
-                            border: '1px solid var(--diq-border)',
                             backgroundColor: 'var(--diq-bg)',
-                            fontFamily: 'monospace',
                           }}
                         >
                           [{cit.ruleCode}]
@@ -196,40 +173,27 @@ export function CaseCopilotPanel({
 
           <form
             onSubmit={handleSubmit}
-            style={{ display: 'flex', gap: '0.5rem', alignItems: 'end' }}
+            style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'end' }}
           >
-            <div style={{ flex: 1 }}>
-              <label
-                htmlFor="copilot-question-input"
-                style={{ display: 'block', fontSize: '0.75rem', marginBottom: 4 }}
-              >
+            <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+              <label htmlFor="copilot-question-input" className="diq-field-label">
                 Ask Case Copilot
               </label>
               <input
                 id="copilot-question-input"
                 type="text"
+                className="diq-input"
                 value={questionInput}
                 onChange={(e) => {
                   setQuestionInput(e.target.value);
                 }}
                 placeholder={`Ask about ${selectedDispute.externalReference} evidence, rules, or strategy...`}
-                style={{ width: '100%', padding: '0.45rem 0.6rem', boxSizing: 'border-box' }}
               />
             </div>
             <button
               type="submit"
+              className="diq-btn-primary"
               disabled={isStreaming || questionInput.trim().length === 0}
-              style={{
-                padding: '0.48rem 0.9rem',
-                borderRadius: 6,
-                border: 'none',
-                backgroundColor: 'var(--diq-accent)',
-                color: '#ffffff',
-                fontWeight: 600,
-                cursor:
-                  isStreaming || questionInput.trim().length === 0 ? 'not-allowed' : 'pointer',
-                opacity: isStreaming || questionInput.trim().length === 0 ? 0.65 : 1,
-              }}
             >
               Ask Copilot
             </button>
