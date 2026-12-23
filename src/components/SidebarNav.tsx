@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import type {
   AnalystRole,
   DisputeCase,
@@ -69,6 +71,8 @@ export function SidebarNav({
   onSelectTenant,
   onSelectCase,
 }: SidebarNavProps) {
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+
   const effectiveRolesLabel =
     sessionRoles !== undefined && sessionRoles.length > 0 ? sessionRoles.join(', ') : activeRole;
   const themeOptions: readonly { readonly value: ThemePreference; readonly label: string }[] = [
@@ -131,7 +135,7 @@ export function SidebarNav({
   ];
 
   const renderNavGroup = (groupTitle: string, items: readonly NavItemConfig[]) => (
-    <div style={{ display: 'grid', gap: '0.25rem' }}>
+    <div className="diq-nav-group">
       <div className="diq-nav-group-label">{groupTitle}</div>
       {items.map((item) => {
         const isCurrent = activeSection === item.id;
@@ -139,44 +143,18 @@ export function SidebarNav({
           <button
             key={item.id}
             type="button"
+            className="diq-nav-btn"
             aria-current={isCurrent ? 'page' : undefined}
             onClick={() => {
               onSelectSection(item.id);
-            }}
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              width: '100%',
-              textAlign: 'left',
-              padding: '0.5rem 0.65rem',
-              borderRadius: 6,
-              border: isCurrent ? '1px solid var(--diq-accent)' : '1px solid transparent',
-              backgroundColor: isCurrent ? 'rgba(37, 99, 235, 0.12)' : 'transparent',
-              color: 'var(--diq-text)',
-              cursor: 'pointer',
+              setIsDrawerOpen(false);
             }}
           >
-            <div>
-              <div style={{ fontSize: '0.84375rem', fontWeight: isCurrent ? 600 : 500 }}>
-                {item.label}
-              </div>
-              <div style={{ fontSize: '0.71875rem', color: 'var(--diq-muted)' }}>
-                {item.subtitle}
-              </div>
+            <div className="diq-nav-btn-text">
+              <div className="diq-nav-btn-label">{item.label}</div>
+              <div className="diq-nav-btn-subtitle">{item.subtitle}</div>
             </div>
-            <span
-              style={{
-                fontSize: '0.6875rem',
-                padding: '0.125rem 0.45rem',
-                borderRadius: 999,
-                border: '1px solid var(--diq-border)',
-                backgroundColor: 'var(--diq-bg)',
-                fontVariantNumeric: 'tabular-nums',
-              }}
-            >
-              {item.badge}
-            </span>
+            <span className="diq-nav-btn-badge">{item.badge}</span>
           </button>
         );
       })}
@@ -184,32 +162,57 @@ export function SidebarNav({
   );
 
   return (
-    <aside aria-label="Workspace Sidebar" className="diq-sidebar">
-      <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h1 style={{ fontSize: '1.1875rem', fontWeight: 700, margin: 0 }}>{serviceName}</h1>
-          <span
-            style={{
-              fontSize: '0.6875rem',
-              padding: '0.125rem 0.45rem',
-              borderRadius: 999,
-              border: '1px solid var(--diq-border)',
-              color: 'var(--diq-muted)',
-            }}
-          >
-            {backendMode === 'gateway-live' ? 'Gateway API' : 'Local Seed'}
-          </span>
+    <aside
+      aria-label="Workspace Sidebar"
+      className="diq-sidebar"
+      data-drawer-open={isDrawerOpen ? 'true' : 'false'}
+    >
+      <div className="diq-sidebar-header">
+        <div className="diq-sidebar-brand-row">
+          <h1 className="diq-sidebar-brand">{serviceName}</h1>
+          <div className="diq-sidebar-brand-actions">
+            <span className="diq-sidebar-mode-pill">
+              {backendMode === 'gateway-live' ? 'Gateway API' : 'Local Seed'}
+            </span>
+            <button
+              type="button"
+              className="diq-sidebar-toggle"
+              aria-expanded={isDrawerOpen}
+              aria-controls="workspace-sidebar-drawer"
+              aria-label="Toggle workspace navigation"
+              onClick={() => {
+                setIsDrawerOpen((prev) => !prev);
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                {isDrawerOpen ? (
+                  <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+                ) : (
+                  <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+                )}
+              </svg>
+              <span>{isDrawerOpen ? 'Close' : 'Menu'}</span>
+            </button>
+          </div>
         </div>
-        <p style={{ margin: '0.25rem 0 0', fontSize: '0.75rem', color: 'var(--diq-muted)' }}>
+        <p className="diq-sidebar-meta">
           {activeSession.analystEmail} ({effectiveRolesLabel})
         </p>
         {oidcConfigured ? (
-          <div style={{ marginTop: '0.45rem' }}>
+          <div className="diq-sidebar-oidc">
             {oidcSignedIn ? (
               <button
                 type="button"
-                className="diq-btn"
-                style={{ width: '100%', padding: '0.3rem 0.5rem', fontSize: '0.75rem' }}
+                className="diq-btn diq-btn-sm diq-btn-block"
                 onClick={() => {
                   onOidcLogout?.();
                 }}
@@ -219,8 +222,7 @@ export function SidebarNav({
             ) : (
               <button
                 type="button"
-                className="diq-btn"
-                style={{ width: '100%', padding: '0.3rem 0.5rem', fontSize: '0.75rem' }}
+                className="diq-btn diq-btn-sm diq-btn-block"
                 onClick={() => {
                   onOidcLogin?.();
                 }}
@@ -232,196 +234,133 @@ export function SidebarNav({
         ) : null}
       </div>
 
-      <div
-        role="status"
-        style={{
-          border: '1px solid var(--diq-border)',
-          borderRadius: 6,
-          padding: '0.375rem 0.625rem',
-          fontSize: '0.75rem',
-          backgroundColor: 'var(--diq-bg)',
-        }}
-      >
-        <span aria-hidden="true">🔒</span> Istio Ambient mTLS: STRICT
-      </div>
+      <div id="workspace-sidebar-drawer" className="diq-sidebar-body">
+        <div className="diq-sidebar-status-stack">
+          <div role="status" className="diq-sidebar-status-pill">
+            <svg
+              className="diq-sidebar-lock-icon"
+              width="13"
+              height="13"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="7" width="10" height="7" rx="1.5" />
+              <path d="M5 7V5a3 3 0 0 1 6 0v2" />
+            </svg>
+            <span>Istio Ambient mTLS: STRICT</span>
+          </div>
 
-      <div
-        aria-live="polite"
-        style={{
-          border: '1px solid var(--diq-border)',
-          borderRadius: 6,
-          padding: '0.35rem 0.625rem',
-          fontSize: '0.75rem',
-          backgroundColor: 'var(--diq-bg)',
-          color: sseStatus === 'connected' ? 'var(--diq-success)' : 'var(--diq-muted)',
-        }}
-      >
-        {sseStatus === 'connected'
-          ? `● Live SSE: Connected (${String(livePushCount)} pushed)`
-          : sseStatus === 'connecting'
-            ? '◐ Live SSE: Connecting...'
-            : '○ SSE: Local Mode'}
-      </div>
-
-      <div style={{ display: 'grid', gap: '0.625rem' }}>
-        <div>
-          <label
-            htmlFor="tenant-select"
-            style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
+          <div
+            aria-live="polite"
+            className="diq-sidebar-status-pill"
+            data-tone={sseStatus === 'connected' ? 'success' : 'muted'}
           >
-            Active Tenant
-          </label>
-          <select
-            id="tenant-select"
-            value={activeSession.tenantId}
-            onChange={(e) => {
-              onSelectTenant(e.target.value);
-            }}
-            style={{
-              width: '100%',
-              padding: '0.4rem 0.5rem',
-              borderRadius: 6,
-              border: '1px solid var(--diq-border)',
-              backgroundColor: 'var(--diq-bg)',
-              color: 'var(--diq-text)',
-              fontSize: '0.8125rem',
-            }}
-          >
-            {tenantSessions.map((session) => (
-              <option key={session.tenantId} value={session.tenantId}>
-                {session.tenantName}
-              </option>
-            ))}
-          </select>
+            {sseStatus === 'connected'
+              ? `● Live SSE: Connected (${String(livePushCount)} pushed)`
+              : sseStatus === 'connecting'
+                ? '◐ Live SSE: Connecting...'
+                : '○ SSE: Local Mode'}
+          </div>
         </div>
 
-        <div>
-          <label
-            htmlFor="role-select"
-            style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
-          >
-            Active Role
-          </label>
-          <select
-            id="role-select"
-            value={activeRole}
-            onChange={(e) => {
-              onSelectRole?.(e.target.value as AnalystRole);
-            }}
-            style={{
-              width: '100%',
-              padding: '0.4rem 0.5rem',
-              borderRadius: 6,
-              border: '1px solid var(--diq-border)',
-              backgroundColor: 'var(--diq-bg)',
-              color: 'var(--diq-text)',
-              fontSize: '0.8125rem',
-            }}
-          >
-            <option value="TEAM_LEAD">Team Lead (Full Settlement)</option>
-            <option value="DISPUTE_ANALYST">Analyst (Triage Only)</option>
-          </select>
-        </div>
+        <nav aria-label="Primary Workspace Navigation" className="diq-sidebar-nav">
+          {renderNavGroup('Case Workspace', caseNavItems)}
+          {renderNavGroup('Platform', platformNavItems)}
+        </nav>
 
-        <fieldset
-          aria-label="Color Theme"
-          style={{
-            border: '1px solid var(--diq-border)',
-            borderRadius: 6,
-            padding: '0.45rem 0.5rem',
-            margin: 0,
-          }}
-        >
-          <legend style={{ fontSize: '0.75rem', fontWeight: 600, padding: '0 0.25rem' }}>
-            Color Theme
-          </legend>
-          <div style={{ display: 'flex', gap: '0.35rem' }}>
-            {themeOptions.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                className="diq-theme-btn"
-                aria-pressed={themePreference === opt.value}
-                onClick={() => {
-                  onSelectTheme?.(opt.value);
-                }}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-
-        <div>
-          <label
-            htmlFor="active-case-select"
-            style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: 4 }}
-          >
-            Active Case Context
-          </label>
-          <select
-            id="active-case-select"
-            value={selectedDispute?.id ?? ''}
-            onChange={(e) => {
-              onSelectCase(e.target.value);
-            }}
-            style={{
-              width: '100%',
-              padding: '0.4rem 0.5rem',
-              borderRadius: 6,
-              border: '1px solid var(--diq-border)',
-              backgroundColor: 'var(--diq-bg)',
-              color: 'var(--diq-text)',
-              fontSize: '0.8125rem',
-              fontFamily: 'monospace',
-            }}
-          >
-            {tenantDisputes.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.externalReference} · {d.merchantName}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      <nav aria-label="Primary Workspace Navigation" className="diq-sidebar-nav">
-        {renderNavGroup('Case Workspace', caseNavItems)}
-        {renderNavGroup('Platform', platformNavItems)}
-      </nav>
-
-      {selectedDispute ? (
-        <div
-          style={{
-            marginTop: 'auto',
-            border: '1px solid var(--diq-border)',
-            borderRadius: 8,
-            padding: '0.65rem',
-            backgroundColor: 'var(--diq-bg)',
-            fontSize: '0.75rem',
-          }}
-        >
-          <div style={{ fontWeight: 600, fontFamily: 'monospace' }}>
-            {selectedDispute.externalReference}
-          </div>
-          <div style={{ color: 'var(--diq-muted)', marginTop: 2 }}>
-            {selectedDispute.merchantName}
-          </div>
-          <div style={{ marginTop: 4 }}>
-            <span
-              style={{
-                display: 'inline-block',
-                padding: '0.1rem 0.4rem',
-                borderRadius: 4,
-                border: '1px solid var(--diq-border)',
-                fontSize: '0.6875rem',
+        <div className="diq-sidebar-controls">
+          <div>
+            <label htmlFor="tenant-select" className="diq-field-label">
+              Active Tenant
+            </label>
+            <select
+              id="tenant-select"
+              className="diq-select"
+              value={activeSession.tenantId}
+              onChange={(e) => {
+                onSelectTenant(e.target.value);
               }}
             >
+              {tenantSessions.map((session) => (
+                <option key={session.tenantId} value={session.tenantId}>
+                  {session.tenantName}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="role-select" className="diq-field-label">
+              Active Role
+            </label>
+            <select
+              id="role-select"
+              className="diq-select"
+              value={activeRole}
+              onChange={(e) => {
+                onSelectRole?.(e.target.value as AnalystRole);
+              }}
+            >
+              <option value="TEAM_LEAD">Team Lead (Full Settlement)</option>
+              <option value="DISPUTE_ANALYST">Analyst (Triage Only)</option>
+            </select>
+          </div>
+
+          <fieldset aria-label="Color Theme" className="diq-sidebar-fieldset">
+            <legend className="diq-sidebar-legend">Color Theme</legend>
+            <div className="diq-theme-row">
+              {themeOptions.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className="diq-theme-btn"
+                  aria-pressed={themePreference === opt.value}
+                  onClick={() => {
+                    onSelectTheme?.(opt.value);
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <div>
+            <label htmlFor="active-case-select" className="diq-field-label">
+              Active Case Context
+            </label>
+            <select
+              id="active-case-select"
+              className="diq-select diq-select-mono"
+              value={selectedDispute?.id ?? ''}
+              onChange={(e) => {
+                onSelectCase(e.target.value);
+              }}
+            >
+              {tenantDisputes.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.externalReference} · {d.merchantName}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {selectedDispute ? (
+          <div className="diq-sidebar-context-card">
+            <div className="diq-sidebar-context-ref">{selectedDispute.externalReference}</div>
+            <div className="diq-sidebar-context-merchant">{selectedDispute.merchantName}</div>
+            <span className="diq-sidebar-context-badge">
               {selectedDispute.state} · {selectedDispute.reasonCode}
             </span>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </aside>
   );
 }

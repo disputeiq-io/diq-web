@@ -3044,36 +3044,13 @@ export function App({
 
       <main className="diq-main">
         {transitionError !== null ? (
-          <div
-            role="alert"
-            style={{
-              border: '1px solid var(--diq-danger)',
-              borderRadius: 8,
-              backgroundColor: 'rgba(185, 28, 28, 0.08)',
-              color: 'var(--diq-danger)',
-              padding: '0.65rem 0.9rem',
-              marginBottom: '1rem',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: '0.75rem',
-              fontSize: '0.8125rem',
-            }}
-          >
+          <div role="alert" className="diq-banner diq-banner-danger">
             <span>{transitionError}</span>
             <button
               type="button"
+              className="diq-btn diq-btn-sm diq-btn-danger-outline"
               onClick={() => {
                 setTransitionError(null);
-              }}
-              style={{
-                border: '1px solid var(--diq-danger)',
-                borderRadius: 4,
-                backgroundColor: 'transparent',
-                color: 'var(--diq-danger)',
-                padding: '0.2rem 0.5rem',
-                fontSize: '0.75rem',
-                cursor: 'pointer',
               }}
             >
               Dismiss
@@ -3082,36 +3059,13 @@ export function App({
         ) : null}
 
         {transitionNotice !== null ? (
-          <div
-            aria-live="polite"
-            style={{
-              border: '1px solid var(--diq-success)',
-              borderRadius: 8,
-              backgroundColor: 'rgba(21, 128, 61, 0.08)',
-              color: 'var(--diq-success)',
-              padding: '0.55rem 0.9rem',
-              marginBottom: '1rem',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: '0.75rem',
-              fontSize: '0.8125rem',
-            }}
-          >
+          <div aria-live="polite" className="diq-banner diq-banner-success">
             <span>{transitionNotice}</span>
             <button
               type="button"
+              className="diq-btn diq-btn-sm diq-btn-success-outline"
               onClick={() => {
                 setTransitionNotice(null);
-              }}
-              style={{
-                border: '1px solid var(--diq-success)',
-                borderRadius: 4,
-                backgroundColor: 'transparent',
-                color: 'var(--diq-success)',
-                padding: '0.2rem 0.5rem',
-                fontSize: '0.75rem',
-                cursor: 'pointer',
               }}
             >
               Dismiss
